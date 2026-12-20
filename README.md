@@ -34,7 +34,7 @@ but it waits for me". The full brief is in [CLAUDE.md](CLAUDE.md).
 | `js/pitch.js`, `js/mic.js` | Microphone mode: pitch detection (McLeod method) and a tracker that turns sound into note-on/off |
 | `js/synth.js` | Web Audio piano sound, ported from `reference/make_video.py` |
 | `data/songs.json` | The 8 songs (card order and difficulty live in `CATALOG` in `logic.js`) |
-| `sw.js`, `manifest.webmanifest`, `icons/` | Offline install. **Bump `VERSION` in `sw.js` on every deploy** |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Offline install. **Bump `VERSION` in `sw.js` and `APP_VERSION` in `js/app.js` on every deploy** (shown in the adult panel) |
 | `tests/` | Logic tests: open `tests/index.html` in a browser, or `node tests/run-node.mjs` |
 
 ## Run locally

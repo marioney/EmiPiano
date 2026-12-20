@@ -11,6 +11,7 @@ const listenBtn = $('listenBtn'), celebrate = $('celebrate');
 const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+const APP_VERSION = 'v10'; // keep equal to VERSION in sw.js
 const SETTINGS_REV = 2; // rev 2: microphone on and normal Escuchar speed by default
 const settings = {
   tempo: 'normal', holdLongs: true, holdMs: 1000, hintMs: 4000, touchWithMidi: false,
@@ -452,6 +453,7 @@ adultBtn.addEventListener('contextmenu', e => e.preventDefault());
 function openAdult() {
   dlg.querySelectorAll('input[name=tempo]').forEach(r => { r.checked = r.value === settings.tempo; });
   $('optHold').checked = settings.holdLongs;
+  $('appVersion').textContent = APP_VERSION;
   $('optHoldMs').value = String(settings.holdMs);
   $('optHint').value = String(settings.hintMs);
   $('optTouch').checked = settings.touchWithMidi;
@@ -479,7 +481,7 @@ dlg.addEventListener('change', () => {
 // Send the last minute of what the mic heard (for checking missed notes).
 $('micSend').addEventListener('click', async () => {
   if (!mic.running) { alert('Enciende primero el micrófono y toca la canción.'); return; }
-  const text = mic.dump({ when: new Date().toISOString(), song: song?.id, pos: player?.pos, settings, ua: navigator.userAgent });
+  const text = mic.dump({ version: APP_VERSION, when: new Date().toISOString(), song: song?.id, pos: player?.pos, settings, ua: navigator.userAgent });
   const name = `microfono-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`;
   if (window.EmiNative?.share) { window.EmiNative.share(name, text); return; }
   const file = new File([text], name, { type: 'text/plain' });

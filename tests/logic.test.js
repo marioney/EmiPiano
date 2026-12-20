@@ -2,6 +2,7 @@
 import { Player, orderSongs, isLong, noteName, listenTimeline, CATALOG } from '../js/logic.js';
 import { detectPitch, decimate2, freqToMidi, midiToFreq, MicTracker, matchExpected } from '../js/pitch.js';
 import * as recLa from './fixtures/mic-estrellita-la.js';
+import * as recMi from './fixtures/mic-mi-held.js';
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -362,6 +363,29 @@ test('mic tracker: notes are still heard after a long stretch of playing', () =>
   frames.push(...note(60, 20, 0.06));
   const ons = feed(tr, frames).filter(e => e.startsWith('on'));
   eq(ons.length, 41, 'every strike heard:');
+});
+
+// Replays a recording sent from the app ("Enviar lo que ha oído") with `note` as a long note.
+function replayLong(rec, note) {
+  const frames = rec.text.trim().split('\n').map(l => l.split(' ')).filter(p => p[0] === 'F' && p.length === 5)
+    .map(p => ({ t: +p[1], rms: p[2] / 1e5, freq: p[3] / 10, clarity: p[4] / 100 }));
+  const song = { id: 'r', bpm: 60, split: 60, lines: [[[note, 2], [note - 2, 1]]] };
+  const p = new Player(song), tr = new MicTracker({ minRms: rec.minRms });
+  p.reset(0);
+  let at = null;
+  for (const f of frames) {
+    for (const e of tr.push(f)) {
+      const m = matchExpected(e.midi, p.current?.midi, true);
+      if (m == null) continue;
+      if (e.type === 'on') p.noteOn(m, f.t); else p.noteOff(m, f.t);
+    }
+    if (p.tick(f.t).some(e => e.type === 'advance')) at = f.t;
+  }
+  return { pos: p.pos, at };
+}
+
+test('mic, real recording: a long Mi held down counts (sensitivity alta)', () => {
+  eq(replayLong(recMi, 64).pos, 1, 'long Mi counted:');
 });
 
 test('mic, real recording: a soft long La held for over a second counts (Estrellita)', () => {
