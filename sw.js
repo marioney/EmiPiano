@@ -2,7 +2,7 @@
 // Network fetches bypass the browser's HTTP cache (GitHub Pages lets it keep files 10 min),
 // otherwise a new version could be cached with old files.
 // Bump VERSION whenever files change so old caches are dropped.
-const VERSION = 'v10'; // keep equal to APP_VERSION in js/app.js
+const VERSION = 'v11'; // keep equal to APP_VERSION in js/app.js
 const CACHE = 'tocalatecla-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/synth.js', 'js/pitch.js', 'js/mic.js',

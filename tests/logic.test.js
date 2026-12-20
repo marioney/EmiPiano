@@ -3,6 +3,7 @@ import { Player, orderSongs, isLong, noteName, listenTimeline, CATALOG } from '.
 import { detectPitch, decimate2, freqToMidi, midiToFreq, MicTracker, matchExpected } from '../js/pitch.js';
 import * as recLa from './fixtures/mic-estrellita-la.js';
 import * as recMi from './fixtures/mic-mi-held.js';
+import * as rec10 from './fixtures/mic-v10.js';
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -383,6 +384,40 @@ function replayLong(rec, note) {
   }
   return { pos: p.pos, at };
 }
+
+// Replays recorded frames with one expected note; returns the player afterwards.
+function replayFrames(text, minRms, note, long) {
+  const frames = text.trim().split('\n').map(l => l.split(' ')).filter(p => p[0] === 'F' && p.length === 5)
+    .map(p => ({ t: +p[1], rms: p[2] / 1e5, freq: p[3] / 10, clarity: p[4] / 100 }));
+  const p = new Player({ id: 'r', bpm: 60, split: 60, lines: [[[note, long ? 2 : 1], [note - 2, 1]]] });
+  const tr = new MicTracker({ minRms });
+  p.reset(0);
+  for (const f of frames) {
+    for (const e of tr.push(f)) {
+      const m = matchExpected(e.midi, p.current?.midi, true);
+      if (m == null) continue;
+      if (e.type === 'on') p.noteOn(m, f.t); else p.noteOff(m, f.t);
+    }
+    p.tick(f.t);
+  }
+  return p;
+}
+
+test('mic, real recording: a soft long La whose attack dies fast is still being held', () => {
+  const p = replayFrames(rec10.laSoftAttack, rec10.minRms, 57, true);
+  eq(!!(p.cand && p.cand.hold), true, 'still holding at the end of the recording:');
+});
+
+test('mic, real recording: Re struck while Sol still rings counts (heard as a low Sol)', () => {
+  eq(replayFrames(rec10.reAfterSol, rec10.minRms, 62, false).pos, 1, 'Re counted:');
+});
+
+test('mic: the common low pitch of two notes is accepted only with octaves allowed', () => {
+  eq(matchExpected(43, 62, true), 62);  // Re over Sol
+  eq(matchExpected(36, 60, true), 60);  // Do two octaves down
+  eq(matchExpected(43, 62, false), null);
+  eq(matchExpected(55, 62, true), null, 'a plain Sol is not Re:');
+});
 
 test('mic, real recording: a long Mi held down counts (sensitivity alta)', () => {
   eq(replayLong(recMi, 64).pos, 1, 'long Mi counted:');

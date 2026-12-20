@@ -140,8 +140,9 @@ export class MicTracker {
     // "Gone" is measured against the room's own noise, not the sensitivity: a softly played note
     // fades below that within half a second while it is still clearly heard (real recording).
     const silent = f.rms < Math.max(this.floor * 3, 0.0002);
-    // (Not in the first 200 ms after a strike: the attack itself dies down quickly.)
-    const dropped = f.t - this.lastOnset > 200 && f.rms * o.releaseRatio < this.slow[0].rms;
+    // (Not in the first 300 ms after a strike: the attack itself can die down quickly, mainly on
+    // soft strikes, before the note settles into its slow fade. Seen on the real piano.)
+    const dropped = f.t - this.lastOnset > 300 && f.rms * o.releaseRatio < this.slow[0].rms;
     if (silent || dropped) {
       if (++this.offCount >= o.offFrames) return this.end(ev);
       return ev;
@@ -190,5 +191,9 @@ export function matchExpected(heard, expected, octaveOK) {
   if (expected == null || heard == null) return null;
   if (heard === expected) return expected;
   if (octaveOK && Math.abs(heard - expected) === 12) return expected;
+  // Struck while the previous note still rings, the mix repeats at a lower common pitch:
+  // Re over Sol -> a Sol an octave and a fifth below Re; Do over Sol / Mi -> two octaves below.
+  // No song has those notes next to each other, so they cannot be the previous note ringing.
+  if (octaveOK && (expected - heard === 19 || expected - heard === 24)) return expected;
   return null;
 }
