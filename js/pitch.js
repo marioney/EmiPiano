@@ -65,8 +65,8 @@ export const MIC_DEFAULTS = {
   onClarity: 0.8,   // how clean the pitch must be to start a note
   holdClarity: 0.5, // a held note keeps "sounding" while clarity stays above this
   stableFrames: 2,  // same pitch on this many frames after the strike
-  sameFrames: 4,
-  semitoneFrames: 8, // legato move by one half-step must last this long (overlap flicker)    // ...or this many when it is the note already ringing (a new note may still emerge)
+  sameFrames: 4,     // ...or this many when it is the note already ringing (a new note may still emerge)
+  semitoneFrames: 8, // a legato move by one half-step must last this long (overlap flicker)
   offFrames: 4,     // frames of silence/noise before note-off
   pendingMs: 300,   // give up on a strike with no clear pitch after this
 };
