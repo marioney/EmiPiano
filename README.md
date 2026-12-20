@@ -13,9 +13,13 @@ but it waits for me". The full brief is in [CLAUDE.md](CLAUDE.md).
 - **Computer:** Chrome or Edge, piano over USB. Without a piano you can tap the screen keys or use the
   computer keyboard (`A S D F G H J K L ; '` = Do Re Mi Fa Sol La Si Do Re Mi Fa from middle C,
   `Z X C V B N M` = the octave below).
-- **iPad/iPhone:** no Web MIDI in any iOS browser, so it only works by touching the screen.
+- **No cable? Use the microphone:** in the adult settings tick *Escuchar el piano con el micrófono*
+  and allow the mic. Put the tablet near the piano, then play a key and check that its name appears
+  next to *Oigo*. If it misses notes, raise the sensitivity; if it reacts to noise, lower it. It works
+  with an acoustic piano too. Expect it to be a little slower and less precise than the cable.
+- **iPad/iPhone:** no Web MIDI in any iOS browser, so use the microphone or touch the screen.
 - **Adult settings:** hold the ⚙ on the home screen for 2 seconds. It shows MIDI status, Escuchar
-  tempo, whether long notes must be held, hint delay and reset stars.
+  tempo, whether long notes must be held, hint delay, microphone and reset stars.
 
 ## Files
 
@@ -24,6 +28,7 @@ but it waits for me". The full brief is in [CLAUDE.md](CLAUDE.md).
 | `index.html`, `css/app.css` | Screens: song cards, play view, star screen, adult panel |
 | `js/logic.js` | Pure game logic (wait mode, anti-mash, long-note hold, hint, Escuchar timeline). No DOM |
 | `js/app.js` | Drawing, MIDI/touch/keyboard input, Escuchar playback, settings, stars |
+| `js/pitch.js`, `js/mic.js` | Microphone mode: pitch detection (McLeod method) and a tracker that turns sound into note-on/off |
 | `js/synth.js` | Web Audio piano sound, ported from `reference/make_video.py` |
 | `data/songs.json` | The 8 songs (card order and difficulty live in `CATALOG` in `logic.js`) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline install. **Bump `VERSION` in `sw.js` on every deploy** |

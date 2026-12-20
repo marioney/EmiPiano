@@ -1,6 +1,7 @@
 // "Toca la tecla" — UI, input (MIDI / touch / computer keyboard), Escuchar, adult panel.
 import { Player, orderSongs, usedKeys, handOf, noteName, isWhite, isLong, listenTimeline } from './logic.js';
 import { Synth } from './synth.js';
+import { Mic } from './mic.js';
 
 const $ = id => document.getElementById(id);
 const homeView = $('home'), playView = $('play'), grid = $('grid'), kbd = $('kbd'), phrase = $('phrase');
@@ -9,7 +10,11 @@ const listenBtn = $('listenBtn'), celebrate = $('celebrate');
 const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
-const settings = { tempo: 'lento', holdLongs: true, hintMs: 4000, touchWithMidi: false, ...load(LS_SET) };
+const settings = {
+  tempo: 'lento', holdLongs: true, hintMs: 4000, touchWithMidi: false,
+  mic: false, micSens: 'media', micOctave: true,
+  ...load(LS_SET),
+};
 let stars = load(LS_STARS) || {};
 
 const synth = new Synth();
@@ -42,6 +47,7 @@ grid.addEventListener('click', e => {
   const b = e.target.closest('.card');
   if (!b) return;
   synth.ensure(); // unlock audio on a user gesture
+  if (settings.mic && !mic.running) applyMic();
   location.hash = '#/' + b.dataset.id;
 });
 
@@ -204,12 +210,12 @@ function restart() {
 const touchVoices = new Map();
 function inputOn(m, src) {
   if (!player || listening || celebrating) return;
-  if (src !== 'midi') { touchVoices.get(m)?.release(); touchVoices.set(m, synth.note(m)); }
+  if (src === 'touch' || src === 'kbd') { touchVoices.get(m)?.release(); touchVoices.set(m, synth.note(m)); }
   keyEls.get(m)?.classList.add('down');
   handle(player.noteOn(m, performance.now()));
 }
 function inputOff(m, src) {
-  if (src !== 'midi') { touchVoices.get(m)?.release(); touchVoices.delete(m); }
+  if (src === 'touch' || src === 'kbd') { touchVoices.get(m)?.release(); touchVoices.delete(m); }
   keyEls.get(m)?.classList.remove('down');
   if (player) handle(player.noteOff(m, performance.now()));
 }
@@ -329,14 +335,72 @@ const MIDI_TEXT = {
   init: 'Buscando…',
   unsupported: 'Este navegador no tiene Web MIDI. Usa Chrome en Android o en el ordenador. Mientras, se toca en la pantalla.',
   denied: 'Chrome no ha dado permiso MIDI. Actívalo en los ajustes del sitio (candado junto a la dirección) y pulsa «Buscar piano».',
-  none: 'No hay piano conectado. Enciende el piano y conecta el cable USB (en la tablet, con adaptador OTG). Mientras, se toca en la pantalla.',
+  none: 'No hay piano conectado. Enciende el piano y conecta el cable USB (en la tablet, con adaptador OTG), o usa el micrófono (más abajo). Mientras, se toca en la pantalla.',
 };
 function updateMidiUI() {
   const on = midi.status === 'connected';
   $('midiStatus').textContent = on ? 'Conectado: ' + midi.names.join(', ') : MIDI_TEXT[midi.status];
-  $('midiDot').classList.toggle('on', on);
+  updateDot();
+}
+function updateDot() {
+  const on = midi.status === 'connected';
+  const dot = $('midiDot');
+  dot.classList.toggle('on', on);
+  dot.classList.toggle('mic', !on && mic.running);
+  dot.title = on ? 'Piano conectado' : mic.running ? 'Micrófono escuchando' : 'Sin piano';
 }
 $('midiRetry').addEventListener('click', initMidi);
+
+// ---------------------------------------------------------------- microphone (when there is no cable)
+const micMap = new Map(); // heard note -> note given to the player (octave tolerance)
+const mic = new Mic(() => synth.ensure(), onMicNote, onMicFrame);
+mic.setSensitivity(settings.micSens);
+let micState = 'off';
+function onMicNote(e) {
+  if (e.type === 'on') {
+    let m = e.midi;
+    const cur = player?.current;
+    if (settings.micOctave && cur && m !== cur.midi && Math.abs(m - cur.midi) === 12) m = cur.midi;
+    micMap.set(e.midi, m);
+    inputOn(m, 'mic');
+  } else {
+    const m = micMap.get(e.midi) ?? e.midi;
+    micMap.delete(e.midi);
+    inputOff(m, 'mic');
+  }
+}
+function onMicFrame(f) {
+  if (!dlg.open) return;
+  $('micLevel').style.width = Math.min(100, Math.sqrt(f.rms / 0.3) * 100).toFixed(1) + '%';
+  const heard = mic.tracker.active;
+  $('micHeard').textContent = heard != null ? `${noteName(heard) || '♯/♭'} (${heard})` : '—';
+}
+const MIC_TEXT = {
+  off: 'Apagado.',
+  starting: 'Pidiendo permiso…',
+  on: 'Escuchando. Toca una tecla del piano: debería aparecer su nombre en «Oigo».',
+  denied: 'No hay permiso para el micrófono. Actívalo en los ajustes del sitio (candado junto a la dirección).',
+  unsupported: 'Este navegador no deja usar el micrófono.',
+  error: 'No se ha podido abrir el micrófono.',
+};
+function setMicState(st) {
+  micState = st;
+  $('micStatus').textContent = MIC_TEXT[st];
+  if (st !== 'on') { $('micLevel').style.width = '0'; $('micHeard').textContent = '—'; }
+  updateDot();
+}
+async function applyMic() {
+  if (!settings.mic) { mic.stop(); setMicState('off'); return; }
+  if (mic.running) { setMicState('on'); return; }
+  setMicState('starting');
+  try {
+    await mic.start();
+    setMicState('on');
+  } catch (e) {
+    setMicState(e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'denied'
+      : e.name === 'NotSupportedError' ? 'unsupported' : 'error');
+  }
+}
 
 // ---------------------------------------------------------------- adult panel (hold the gear 2 s)
 const adultBtn = $('adultBtn'), dlg = $('adult');
@@ -355,7 +419,11 @@ function openAdult() {
   $('optHold').checked = settings.holdLongs;
   $('optHint').value = String(settings.hintMs);
   $('optTouch').checked = settings.touchWithMidi;
+  $('optMic').checked = settings.mic;
+  $('optMicSens').value = settings.micSens;
+  $('optMicOctave').checked = settings.micOctave;
   updateMidiUI();
+  setMicState(mic.running ? 'on' : settings.mic ? micState : 'off');
   dlg.showModal();
 }
 dlg.addEventListener('change', () => {
@@ -363,7 +431,13 @@ dlg.addEventListener('change', () => {
   settings.holdLongs = $('optHold').checked;
   settings.hintMs = +$('optHint').value;
   settings.touchWithMidi = $('optTouch').checked;
+  const micChanged = settings.mic !== $('optMic').checked;
+  settings.mic = $('optMic').checked;
+  settings.micSens = $('optMicSens').value;
+  settings.micOctave = $('optMicOctave').checked;
+  mic.setSensitivity(settings.micSens);
   save(LS_SET, settings);
+  if (micChanged) applyMic();
 });
 $('resetStars').addEventListener('click', () => {
   if (!confirm('¿Borrar todas las estrellas?')) return;
@@ -394,6 +468,8 @@ document.addEventListener('visibilitychange', () => {
 songs = orderSongs(await (await fetch('data/songs.json')).json());
 route();
 initMidi();
+if (settings.mic) applyMic();
+addEventListener('pointerdown', () => { if (synth.ctx?.state === 'suspended') synth.ctx.resume(); });
 if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

@@ -71,6 +71,22 @@
       <button type="button" id="midiRetry" class="btn">Buscar piano</button>
     </section>
     <section>
+      <h3>Micrófono (si no hay cable)</h3>
+      <label><input type="checkbox" id="optMic"> Escuchar el piano con el micrófono</label>
+      <label>Sensibilidad
+        <select id="optMicSens">
+          <option value="alta">alta (piano lejos o bajo)</option>
+          <option value="media">media</option>
+          <option value="baja">baja (habitación con ruido)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="optMicOctave"> Aceptar la misma nota en otra octava</label>
+      <p id="micStatus" class="midi-status">Apagado.</p>
+      <div class="mic-meter" aria-hidden="true"><div id="micLevel"></div></div>
+      <p class="mic-heard">Oigo: <b id="micHeard">—</b></p>
+      <p class="tip">Pon la tablet cerca del piano, con el volumen del piano a media altura. Funciona mejor sin ruido ni música alrededor.</p>
+    </section>
+    <section>
       <h3>Escuchar</h3>
       <label><input type="radio" name="tempo" value="lento"> Lento (negra = 1,5 tiempos)</label>
       <label><input type="radio" name="tempo" value="normal"> Normal</label>

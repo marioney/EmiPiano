@@ -1,5 +1,6 @@
 // Logic tests: open tests/index.html in a browser (or run with `node tests/run-node.mjs`).
 import { Player, orderSongs, isLong, noteName, listenTimeline, CATALOG } from '../js/logic.js';
+import { detectPitch, decimate2, freqToMidi, midiToFreq, MicTracker } from '../js/pitch.js';
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -171,6 +172,96 @@ test('listen timeline: count-in and tempo', () => {
   eq(normal.notes[0].t, 4);
   eq(normal.total, 4 + 1 + 1 + 2 + 1);
   eq(listenTimeline({ ...SONG, count: 3 }, false).clicks.length, 3);
+});
+
+// ---------------------------------------------------------------- microphone
+const SR = 48000;
+function tone(midi, { fund = 1, n = 2048, noise = 0, seed = 1 } = {}) {
+  const f0 = midiToFreq(midi), buf = new Float32Array(n);
+  let r = seed;
+  for (let i = 0; i < n; i++) {
+    let y = 0;
+    for (let h = 1; h <= 6; h++) {
+      const fh = f0 * h * Math.sqrt(1 + 0.0004 * h * h);
+      y += (h === 1 ? fund : 1) / h ** 1.25 * Math.sin(2 * Math.PI * fh * i / SR + h);
+    }
+    r = (r * 1103515245 + 12345) % 2147483648;
+    buf[i] = 0.2 * y + noise * (r / 2147483648 - 0.5);
+  }
+  return buf;
+}
+const heard = buf => { const p = detectPitch(decimate2(buf), SR / 2); return { midi: Math.round(freqToMidi(p.freq)), clarity: p.clarity, cents: 100 * (freqToMidi(p.freq) - Math.round(freqToMidi(p.freq))) }; };
+
+test('mic pitch: every note the songs use (Sol3..Fa5) is recognised', () => {
+  for (let m = 55; m <= 77; m++) {
+    const h = heard(tone(m));
+    eq(h.midi, m, `midi ${m}:`);
+    if (h.clarity < 0.9) throw new Error(`midi ${m}: clarity ${h.clarity.toFixed(2)}`);
+    if (Math.abs(h.cents) > 15) throw new Error(`midi ${m}: ${h.cents.toFixed(1)} cents off`);
+  }
+});
+
+test('mic pitch: weak fundamental and some room noise', () => {
+  for (const m of [55, 60, 64, 67, 72]) eq(heard(tone(m, { fund: 0.3, noise: 0.05 })).midi, m, `midi ${m}:`);
+});
+
+test('mic pitch: plain noise is not a note', () => {
+  const buf = new Float32Array(2048);
+  let r = 7;
+  for (let i = 0; i < buf.length; i++) { r = (r * 1103515245 + 12345) % 2147483648; buf[i] = r / 2147483648 - 0.5; }
+  const p = detectPitch(decimate2(buf), SR / 2);
+  if (p.clarity >= 0.8) throw new Error('noise clarity ' + p.clarity.toFixed(2));
+});
+
+// Frames for the tracker: 16 ms apart, like the app.
+function feed(tr, frames) {
+  const out = [];
+  for (const f of frames) for (const e of tr.push(f)) out.push(`${e.type}${e.midi}@${f.t}`);
+  return out;
+}
+let T = 0;
+const silence = k => Array.from({ length: k }, () => ({ t: (T += 16), rms: 0.001, freq: 0, clarity: 0.1 }));
+const note = (m, k, level = 0.1, decay = 0.97) => Array.from({ length: k }, (_, i) => ({ t: (T += 16), rms: level * decay ** i, freq: midiToFreq(m), clarity: 0.95 }));
+
+test('mic tracker: strike -> on, held -> nothing, release -> off', () => {
+  T = 0;
+  const tr = new MicTracker();
+  const ev = feed(tr, [...silence(20), ...note(64, 60), ...silence(10)]);
+  eq(ev.length, 2, ev.join());
+  eq(ev[0].startsWith('on64'), true, ev[0]);
+  eq(ev[1].startsWith('off64'), true, ev[1]);
+  const onT = +ev[0].split('@')[1], offT = +ev[1].split('@')[1];
+  if (onT - 336 > 50) throw new Error('note-on too late: ' + (onT - 336) + ' ms');
+  if (offT - onT < 900) throw new Error('held note ended early');
+});
+
+test('mic tracker: repeated note (Mi Mi Mi) gives three note-ons', () => {
+  T = 0;
+  const tr = new MicTracker();
+  const ev = feed(tr, [...silence(20), ...note(64, 20), ...note(64, 20), ...note(64, 20), ...silence(10)]);
+  eq(ev.filter(e => e.startsWith('on64')).length, 3, ev.join());
+});
+
+test('mic tracker: octave slips while a note rings are ignored', () => {
+  T = 0;
+  const tr = new MicTracker();
+  const frames = [...silence(20), ...note(60, 40)];
+  frames[40].freq = midiToFreq(72); frames[41].freq = midiToFreq(72); frames[42].freq = midiToFreq(72); frames[43].freq = midiToFreq(72);
+  const ev = feed(tr, frames);
+  eq(ev.length, 1, ev.join());
+});
+
+test('mic tracker: legato change to another note', () => {
+  T = 0;
+  const tr = new MicTracker();
+  const ev = feed(tr, [...silence(20), ...note(60, 20), ...note(62, 20, 0.05, 1)]);
+  eq(ev.map(e => e.split('@')[0]).join(), 'on60,off60,on62');
+});
+
+test('mic tracker: quiet sounds below the sensitivity are ignored', () => {
+  T = 0;
+  const tr = new MicTracker({ minRms: 0.02 });
+  eq(feed(tr, [...silence(20), ...note(64, 30, 0.01)]).length, 0);
 });
 
 export async function runAll(log = console.log) {

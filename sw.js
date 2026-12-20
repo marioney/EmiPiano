@@ -1,9 +1,9 @@
 // Offline support: serve from cache, refresh the cache in the background.
 // Bump VERSION whenever files change so old caches are dropped.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'tocalatecla-' + VERSION;
 const ASSETS = [
-  './', 'index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/synth.js',
+  './', 'index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/synth.js', 'js/pitch.js', 'js/mic.js',
   'data/songs.json', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
