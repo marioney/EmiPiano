@@ -1,6 +1,7 @@
 // Logic tests: open tests/index.html in a browser (or run with `node tests/run-node.mjs`).
 import { Player, orderSongs, isLong, noteName, listenTimeline, CATALOG } from '../js/logic.js';
 import { detectPitch, decimate2, freqToMidi, midiToFreq, MicTracker, matchExpected } from '../js/pitch.js';
+import * as recLa from './fixtures/mic-estrellita-la.js';
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -361,6 +362,25 @@ test('mic tracker: notes are still heard after a long stretch of playing', () =>
   frames.push(...note(60, 20, 0.06));
   const ons = feed(tr, frames).filter(e => e.startsWith('on'));
   eq(ons.length, 41, 'every strike heard:');
+});
+
+test('mic, real recording: a soft long La held for over a second counts (Estrellita)', () => {
+  const frames = recLa.text.trim().split('\n').map(l => l.split(' ')).filter(p => p[0] === 'F' && p.length === 5)
+    .map(p => ({ t: +p[1], rms: p[2] / 1e5, freq: p[3] / 10, clarity: p[4] / 100 }));
+  const song = { id: 'e', bpm: 60, split: 60, lines: [[[57, 2], [55, 1]]] };
+  const p = new Player(song), tr = new MicTracker({ minRms: recLa.minRms });
+  p.reset(0);
+  let advancedAt = null;
+  for (const f of frames) {
+    for (const e of tr.push(f)) {
+      const m = matchExpected(e.midi, p.current?.midi, true);
+      if (m == null) continue;
+      if (e.type === 'on') p.noteOn(m, f.t); else p.noteOff(m, f.t);
+    }
+    if (p.tick(f.t).some(e => e.type === 'advance')) advancedAt = f.t;
+  }
+  eq(p.pos, 1, 'long La counted:');
+  if (advancedAt > 114400) throw new Error('counted late, at ' + advancedAt);
 });
 
 test('mic tracker: quiet sounds below the sensitivity are ignored', () => {

@@ -83,7 +83,7 @@ export const MIC_DEFAULTS = {
 export class MicTracker {
   constructor(opts = {}) {
     this.o = { ...MIC_DEFAULTS, ...opts };
-    this.floor = 0.001;
+    this.floor = 0.0002; // room noise level; drops to the real one on the first quiet frame
     this.hist = [];
     this.active = null;
     this.pending = null;
@@ -96,10 +96,11 @@ export class MicTracker {
 
   push(f) {
     const o = this.o, ev = [];
-    // Noise floor follows quiet levels at once, louder ones very slowly and only between notes
-    // (otherwise a song played without pauses would raise it until new strikes go unnoticed).
+    // Noise floor (the room's own level) follows quieter levels at once and rises only slowly, from
+    // sounds near it while no note plays: notes and key strikes must not push it up, or a song played
+    // without pauses would raise it until new strikes go unnoticed.
     if (f.rms < this.floor) this.floor = f.rms;
-    else if (this.active == null) this.floor += (f.rms - this.floor) * 0.0005;
+    else if (this.active == null && !this.pending && f.rms < this.floor * 2) this.floor += (f.rms - this.floor) * 0.002;
     this.slow.push({ t: f.t, rms: f.rms });
     while (this.slow.length > 1 && f.t - this.slow[0].t > o.releaseMs) this.slow.shift();
     const thr = Math.max(o.minRms, this.floor * 4);
@@ -136,7 +137,9 @@ export class MicTracker {
     if (this.active == null) return ev;
     // A held note ends when the key is let go: the level drops sharply (damper) or is gone.
     // A slow natural fade does not end it, however quiet it gets, as long as the pitch is there.
-    const silent = f.rms < o.minRms * 0.5;
+    // "Gone" is measured against the room's own noise, not the sensitivity: a softly played note
+    // fades below that within half a second while it is still clearly heard (real recording).
+    const silent = f.rms < Math.max(this.floor * 3, 0.0002);
     // (Not in the first 200 ms after a strike: the attack itself dies down quickly.)
     const dropped = f.t - this.lastOnset > 200 && f.rms * o.releaseRatio < this.slow[0].rms;
     if (silent || dropped) {
