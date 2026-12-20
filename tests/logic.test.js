@@ -320,6 +320,49 @@ test('mic tracker: half-step flicker while two notes overlap does not end a held
   eq(ev.length, 1, ev.join());
 });
 
+// A long note played into the mic, through the same path as the app.
+function holdByMic(frames) {
+  const song = { id: 'h', bpm: 60, split: 60, lines: [[[64, 2], [62, 1]]] };
+  const p = new Player(song), tr = new MicTracker();
+  p.reset(0);
+  for (const f of frames) {
+    for (const e of tr.push(f)) {
+      const m = matchExpected(e.midi, p.current?.midi, true);
+      if (m == null) continue;
+      if (e.type === 'on') p.noteOn(m, f.t); else p.noteOff(m, f.t);
+    }
+    p.tick(f.t);
+  }
+  return p.pos;
+}
+
+test('mic: a long note held while its sound fades a lot still counts', () => {
+  T = 0; // soft strike that fades to a fifth of its level over 1.4 s
+  eq(holdByMic([...silence(20), ...note(64, 90, 0.03, 0.982), ...silence(10)]), 1);
+});
+
+test('mic: a long note let go early does not count, even if a little sound keeps ringing', () => {
+  T = 0; // held 0.4 s, then the damper: level falls to a sixth but the pitch is still there
+  eq(holdByMic([...silence(20), ...note(64, 25, 0.1, 0.99), ...note(64, 60, 0.012, 0.99), ...silence(10)]), 0);
+});
+
+test('mic: a held note slipping to a harmonic (octave + fifth) is not cut', () => {
+  T = 0;
+  const frames = [...silence(20), ...note(64, 90, 0.08, 0.99), ...silence(10)];
+  for (let i = 50; i < 58; i++) frames[i].freq = midiToFreq(64 + 19);
+  eq(holdByMic(frames), 1);
+});
+
+test('mic tracker: notes are still heard after a long stretch of playing', () => {
+  T = 0;
+  const tr = new MicTracker();
+  const frames = [...silence(20)];
+  for (let k = 0; k < 40; k++) frames.push(...note(k % 2 ? 62 : 64, 25, 0.06, 0.985)); // 16 s, no pauses
+  frames.push(...note(60, 20, 0.06));
+  const ons = feed(tr, frames).filter(e => e.startsWith('on'));
+  eq(ons.length, 41, 'every strike heard:');
+});
+
 test('mic tracker: quiet sounds below the sensitivity are ignored', () => {
   T = 0;
   const tr = new MicTracker({ minRms: 0.02 });

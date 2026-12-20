@@ -2,6 +2,7 @@ package io.github.marioney.emipiano;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.midi.MidiDevice;
 import android.media.midi.MidiDeviceInfo;
@@ -210,6 +211,18 @@ public class MainActivity extends Activity {
     private class Bridge {
         @JavascriptInterface
         public void midiReady() { ui.post(MainActivity.this::startMidi); }
+
+        /** Opens Android's share menu (mail, Drive, WhatsApp...) with a text report. */
+        @JavascriptInterface
+        public void share(final String title, final String text) {
+            ui.post(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_SUBJECT, title);
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                try { startActivity(Intent.createChooser(send, title)); } catch (Exception ignored) { }
+            });
+        }
     }
 
     // ------------------------------------------------------------------ plumbing

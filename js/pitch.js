@@ -67,7 +67,10 @@ export const MIC_DEFAULTS = {
   stableFrames: 2,  // same pitch on this many frames after the strike
   sameFrames: 4,     // ...or this many when it is the note already ringing (a new note may still emerge)
   semitoneFrames: 8, // a legato move by one half-step must last this long (overlap flicker)
-  offFrames: 4,     // frames of silence/noise before note-off
+  offFrames: 4,     // frames of silence / sharp drop before note-off
+  releaseRatio: 3,  // key let go = level falls to a third within releaseMs (the damper is fast;
+  releaseMs: 150,   //   a held piano note fades much slower than that)
+  noiseFrames: 12,  // frames without any clear pitch before a held note counts as gone
   pendingMs: 300,   // give up on a strike with no clear pitch after this
 };
 
@@ -86,13 +89,19 @@ export class MicTracker {
     this.pending = null;
     this.lastOnset = -1e9;
     this.offCount = 0;
+    this.noiseCount = 0;
     this.change = { midi: null, count: 0 };
+    this.slow = [];   // levels over the last releaseMs, to tell a key release from a slow fade
   }
 
   push(f) {
     const o = this.o, ev = [];
-    // Noise floor follows quiet levels at once, louder ones very slowly.
-    this.floor = f.rms < this.floor ? f.rms : this.floor + (f.rms - this.floor) * 0.002;
+    // Noise floor follows quiet levels at once, louder ones very slowly and only between notes
+    // (otherwise a song played without pauses would raise it until new strikes go unnoticed).
+    if (f.rms < this.floor) this.floor = f.rms;
+    else if (this.active == null) this.floor += (f.rms - this.floor) * 0.0005;
+    this.slow.push({ t: f.t, rms: f.rms });
+    while (this.slow.length > 1 && f.t - this.slow[0].t > o.releaseMs) this.slow.shift();
     const thr = Math.max(o.minRms, this.floor * 4);
     this.hist.push({ t: f.t, rms: f.rms });
     while (this.hist.length > 1 && f.t - this.hist[0].t > 60) this.hist.shift();
@@ -116,6 +125,7 @@ export class MicTracker {
         ev.push({ type: 'on', midi: pd.midi });
         this.pending = null;
         this.offCount = 0;
+        this.noiseCount = 0;
         this.change = { midi: null, count: 0 };
       } else if (f.t - pd.t > o.pendingMs) {
         this.pending = null;
@@ -124,17 +134,26 @@ export class MicTracker {
     }
 
     if (this.active == null) return ev;
-    const sounding = f.rms > thr * 0.5 && f.freq > 0 && f.clarity >= o.holdClarity;
-    if (!sounding) {
-      if (++this.offCount >= o.offFrames) {
-        ev.push({ type: 'off', midi: this.active });
-        this.active = null;
-      }
+    // A held note ends when the key is let go: the level drops sharply (damper) or is gone.
+    // A slow natural fade does not end it, however quiet it gets, as long as the pitch is there.
+    const silent = f.rms < o.minRms * 0.5;
+    // (Not in the first 200 ms after a strike: the attack itself dies down quickly.)
+    const dropped = f.t - this.lastOnset > 200 && f.rms * o.releaseRatio < this.slow[0].rms;
+    if (silent || dropped) {
+      if (++this.offCount >= o.offFrames) return this.end(ev);
       return ev;
     }
     this.offCount = 0;
-    // Legato: a new pitch (not just an octave slip of the same note) for 3 frames.
-    if (midi != null && midi !== this.active && (midi - this.active) % 12 !== 0) {
+    const clear = f.freq > 0 && f.clarity >= o.holdClarity;
+    if (!clear) {
+      if (++this.noiseCount >= o.noiseFrames) return this.end(ev);
+      return ev;
+    }
+    this.noiseCount = 0;
+    // Legato: a new pitch for a while. Octaves and fifths are ignored: on a fading note the
+    // detector can slip to a harmonic (2x = octave, 3x = octave + fifth).
+    const iv = midi == null ? 0 : ((midi - this.active) % 12 + 12) % 12;
+    if (midi != null && iv !== 0 && iv !== 7 && iv !== 5) {
       if (midi === this.change.midi) this.change.count++;
       else this.change = { midi, count: 1 };
       // Two overlapping neighbours can briefly read as the half-step between them: be slower there.
@@ -147,6 +166,13 @@ export class MicTracker {
     } else {
       this.change = { midi: null, count: 0 };
     }
+    return ev;
+  }
+
+  end(ev) {
+    ev.push({ type: 'off', midi: this.active });
+    this.active = null;
+    this.offCount = this.noiseCount = 0;
     return ev;
   }
 }

@@ -13,10 +13,13 @@ but it waits for me". The full brief is in [CLAUDE.md](CLAUDE.md).
 - **Computer:** Chrome or Edge, piano over USB. Without a piano you can tap the screen keys or use the
   computer keyboard (`A S D F G H J K L ; '` = Do Re Mi Fa Sol La Si Do Re Mi Fa from middle C,
   `Z X C V B N M` = the octave below).
-- **No cable? Use the microphone:** in the adult settings tick *Escuchar el piano con el micrófono*
-  and allow the mic. Put the tablet near the piano, then play a key and check that its name appears
-  next to *Oigo*. If it misses notes, raise the sensitivity; if it reacts to noise, lower it. It works
-  with an acoustic piano too. Expect it to be a little slower and less precise than the cable.
+- **No cable? The microphone is on by default:** allow it when asked. Put the tablet near the piano,
+  then play a key and check that its name appears next to *Oigo* in the adult settings. If it misses
+  notes, raise the sensitivity; if it reacts to noise, lower it. It works with an acoustic piano too.
+  When a piano is connected by cable, the mic is ignored.
+- **A note was not counted?** Right after it happens, open the adult settings and press *Enviar lo que
+  ha oído*: it shares the last minute of what the mic heard (levels, pitch, game events) as a text
+  file, which can be replayed against `js/pitch.js` to see what went wrong.
 - **iPad/iPhone:** no Web MIDI in any iOS browser, so use the microphone or touch the screen.
 - **Adult settings:** hold the ⚙ on the home screen for 2 seconds. It shows MIDI status, Escuchar
   tempo, whether long notes must be held, hint delay, microphone and reset stars.
@@ -46,7 +49,8 @@ localhost so edits show up straight away.
 ## Android app (APK)
 
 **Download:** https://marioney.github.io/EmiPiano/download/TocaLaTecla.apk. Open it on the tablet
-and allow "install unknown apps" for the browser when Android asks.
+and allow "install unknown apps" for the browser when Android asks. **To update**, download it again
+from the same link and open it: Android offers *Update* and keeps the stars and settings.
 
 `android-app/` is a small native wrapper with the web app inside it, so it works fully offline:
 - Android's WebView has no Web MIDI, so `MainActivity.java` reads USB MIDI with `android.media.midi`

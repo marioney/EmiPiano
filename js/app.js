@@ -11,11 +11,16 @@ const listenBtn = $('listenBtn'), celebrate = $('celebrate');
 const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+const SETTINGS_REV = 2; // rev 2: microphone on and normal Escuchar speed by default
 const settings = {
-  tempo: 'lento', holdLongs: true, holdMs: 1000, hintMs: 4000, touchWithMidi: false,
-  mic: false, micSens: 'media', micOctave: true,
+  tempo: 'normal', holdLongs: true, holdMs: 1000, hintMs: 4000, touchWithMidi: false,
+  mic: true, micSens: 'media', micOctave: true,
   ...load(LS_SET),
 };
+if ((settings.rev || 1) < SETTINGS_REV) { // saved before the new defaults: apply them once
+  Object.assign(settings, { tempo: 'normal', mic: true, rev: SETTINGS_REV });
+  save(LS_SET, settings);
+}
 let stars = load(LS_STARS) || {};
 
 const synth = new Synth();
@@ -190,6 +195,7 @@ function tickNow() {
 }
 function handle(events) {
   for (const e of events) {
+    if (mic.running && e.type !== 'wrong') mic.mark(`game ${e.type} ${e.midi ?? e.note?.midi ?? ''} ${e.reason ?? ''}`);
     if (e.type === 'press') setTimeout(tickNow, player.opts.mashMs + 5);
     else if (e.type === 'hold-start') setTimeout(tickNow, Math.max(player.opts.holdMs, player.opts.mashMs) + 5);
     if (e.type === 'wrong') flash(e.midi, 'wrong');
@@ -382,6 +388,8 @@ const mic = new Mic(() => synth.ensure(), onMicNote, onMicFrame);
 mic.setSensitivity(settings.micSens);
 let micState = 'off';
 function onMicNote(e) {
+  mic.mark(`${e.type} ${e.midi} exp ${player?.current?.midi ?? '-'}`);
+  if (midi.status === 'connected') return; // the cable is exact: the mic would only add echoes
   if (e.type === 'on') {
     const m = matchExpected(e.midi, player?.current?.midi, settings.micOctave);
     if (m == null) return; // only the note we are waiting for counts
@@ -467,6 +475,20 @@ dlg.addEventListener('change', () => {
   mic.setSensitivity(settings.micSens);
   save(LS_SET, settings);
   if (micChanged) applyMic();
+});
+// Send the last minute of what the mic heard (for checking missed notes).
+$('micSend').addEventListener('click', async () => {
+  if (!mic.running) { alert('Enciende primero el micrófono y toca la canción.'); return; }
+  const text = mic.dump({ when: new Date().toISOString(), song: song?.id, pos: player?.pos, settings, ua: navigator.userAgent });
+  const name = `microfono-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`;
+  if (window.EmiNative?.share) { window.EmiNative.share(name, text); return; }
+  const file = new File([text], name, { type: 'text/plain' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 });
 $('resetStars').addEventListener('click', () => {
   if (!confirm('¿Borrar todas las estrellas?')) return;
