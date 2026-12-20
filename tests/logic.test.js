@@ -1,6 +1,6 @@
 // Logic tests: open tests/index.html in a browser (or run with `node tests/run-node.mjs`).
 import { Player, orderSongs, isLong, noteName, listenTimeline, CATALOG } from '../js/logic.js';
-import { detectPitch, decimate2, freqToMidi, midiToFreq, MicTracker } from '../js/pitch.js';
+import { detectPitch, decimate2, freqToMidi, midiToFreq, MicTracker, matchExpected } from '../js/pitch.js';
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -256,6 +256,68 @@ test('mic tracker: legato change to another note', () => {
   const tr = new MicTracker();
   const ev = feed(tr, [...silence(20), ...note(60, 20), ...note(62, 20, 0.05, 1)]);
   eq(ev.map(e => e.split('@')[0]).join(), 'on60,off60,on62');
+});
+
+// Mi still ringing when Re is struck: the first frames after the strike still sound like Mi.
+function miThenRe() {
+  T = 0;
+  const before = [...silence(20), ...note(64, 30)];
+  const strike = [
+    ...Array.from({ length: 2 }, () => ({ t: (T += 16), rms: 0.12, freq: midiToFreq(64), clarity: 0.9 })),
+    ...note(62, 40, 0.11),
+  ];
+  return [...before, ...strike, ...silence(10)];
+}
+function playByMic(frames, forward) {
+  const song = { id: 'm', bpm: 60, split: 60, lines: [[[64, 1], [62, 1], [60, 1]]] };
+  const p = new Player(song), tr = new MicTracker();
+  p.reset(0);
+  for (const f of frames) {
+    for (const e of tr.push(f)) {
+      const m = forward(e.midi, p.current?.midi);
+      if (m == null) continue;
+      if (e.type === 'on') p.noteOn(m, f.t); else p.noteOff(m, f.t);
+    }
+    p.tick(f.t);
+  }
+  return p.pos;
+}
+
+test('mic: Re right after a ringing Mi is counted (María)', () => {
+  eq(playByMic(miThenRe(), (heard, expected) => matchExpected(heard, expected, true)), 2, 'Mi and Re both counted:');
+});
+
+test('mic: only the expected note (or its octave, if allowed) gets through', () => {
+  eq(matchExpected(62, 62, false), 62);
+  eq(matchExpected(74, 62, true), 62); eq(matchExpected(50, 62, true), 62);
+  eq(matchExpected(74, 62, false), null);
+  eq(matchExpected(64, 62, true), null, 'wrong note ignored:');
+  eq(matchExpected(62, undefined, true), null, 'nothing expected:');
+});
+
+test('mic: a full phrase Mi Re Do with each note still ringing into the next', () => {
+  T = 0;
+  const ring = (prev, m) => [
+    ...Array.from({ length: 2 }, () => ({ t: (T += 16), rms: 0.12, freq: midiToFreq(prev), clarity: 0.9 })),
+    ...note(m, 30, 0.11),
+  ];
+  const frames = [...silence(20), ...note(64, 30), ...ring(64, 62), ...ring(62, 60), ...silence(10)];
+  eq(playByMic(frames, (h, e) => matchExpected(h, e, true)), 3);
+});
+
+test('same short note reported twice while confirming keeps its first time', () => {
+  const p = P();
+  p.noteOn(MI, 1000); p.noteOn(MI, 1100);
+  eq(types(p.tick(1150)), 'advance');
+});
+
+test('mic tracker: half-step flicker while two notes overlap does not end a held note', () => {
+  T = 0;
+  const tr = new MicTracker();
+  const frames = [...silence(20), ...note(62, 60, 0.1, 0.99)];
+  for (const i of [40, 41, 42, 43, 44]) frames[i].freq = midiToFreq(63); // 5 frames of "Re#"
+  const ev = feed(tr, frames);
+  eq(ev.length, 1, ev.join());
 });
 
 test('mic tracker: quiet sounds below the sensitivity are ignored', () => {

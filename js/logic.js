@@ -101,7 +101,10 @@ export class Player {
       if (distinct.size > 1) {
         ev.push({ type: 'mash', midi });
       } else {
-        this.cand = { midi, t, hold: this.needsHold() };
+        // A repeat of the same short note while it is being confirmed keeps the first time
+        // (the mic can report one key twice), so the confirmation is not pushed back.
+        const keep = this.cand && this.cand.midi === midi && !this.cand.hold;
+        this.cand = { midi, t: keep ? this.cand.t : t, hold: this.needsHold() };
         ev.push({ type: this.cand.hold ? 'hold-start' : 'press', midi });
       }
     } else {

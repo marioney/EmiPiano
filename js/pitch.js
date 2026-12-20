@@ -65,6 +65,8 @@ export const MIC_DEFAULTS = {
   onClarity: 0.8,   // how clean the pitch must be to start a note
   holdClarity: 0.5, // a held note keeps "sounding" while clarity stays above this
   stableFrames: 2,  // same pitch on this many frames after the strike
+  sameFrames: 4,
+  semitoneFrames: 8, // legato move by one half-step must last this long (overlap flicker)    // ...or this many when it is the note already ringing (a new note may still emerge)
   offFrames: 4,     // frames of silence/noise before note-off
   pendingMs: 300,   // give up on a strike with no clear pitch after this
 };
@@ -108,7 +110,7 @@ export class MicTracker {
         if (midi === pd.midi) pd.count++;
         else { pd.midi = midi; pd.count = 1; }
       }
-      if (pd.count >= o.stableFrames) {
+      if (pd.count >= (pd.midi === this.active ? o.sameFrames : o.stableFrames)) {
         if (this.active != null) ev.push({ type: 'off', midi: this.active });
         this.active = pd.midi;
         ev.push({ type: 'on', midi: pd.midi });
@@ -135,7 +137,8 @@ export class MicTracker {
     if (midi != null && midi !== this.active && (midi - this.active) % 12 !== 0) {
       if (midi === this.change.midi) this.change.count++;
       else this.change = { midi, count: 1 };
-      if (this.change.count >= 3) {
+      // Two overlapping neighbours can briefly read as the half-step between them: be slower there.
+      if (this.change.count >= (Math.abs(midi - this.active) === 1 ? o.semitoneFrames : 3)) {
         ev.push({ type: 'off', midi: this.active });
         this.active = midi;
         ev.push({ type: 'on', midi });
@@ -146,4 +149,17 @@ export class MicTracker {
     }
     return ev;
   }
+}
+
+/**
+ * The mic only listens for the note the game is waiting for: returns that note if `heard` is it
+ * (or the same note one octave off, when octaveOK), otherwise null so the sound is ignored.
+ * Passing every heard note on would let a still-ringing previous note (Mi before Re) look like
+ * a second key pressed at the same time, and the anti-mash rule would then reject the right one.
+ */
+export function matchExpected(heard, expected, octaveOK) {
+  if (expected == null || heard == null) return null;
+  if (heard === expected) return expected;
+  if (octaveOK && Math.abs(heard - expected) === 12) return expected;
+  return null;
 }

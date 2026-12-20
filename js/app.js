@@ -2,6 +2,7 @@
 import { Player, orderSongs, usedKeys, handOf, noteName, isWhite, isLong, listenTimeline } from './logic.js';
 import { Synth } from './synth.js';
 import { Mic } from './mic.js';
+import { matchExpected } from './pitch.js';
 
 const $ = id => document.getElementById(id);
 const homeView = $('home'), playView = $('play'), grid = $('grid'), kbd = $('kbd'), phrase = $('phrase');
@@ -178,8 +179,15 @@ function loop() {
   litEl.classList.toggle('hint', player.hintActive(t));
 }
 
+// Confirm a press exactly when its wait is over, not on the next screen refresh
+// (refreshes can be slow or irregular while the mic analysis runs).
+function tickNow() {
+  if (player && !listening && !celebrating) handle(player.tick(performance.now()));
+}
 function handle(events) {
   for (const e of events) {
+    if (e.type === 'press') setTimeout(tickNow, player.opts.mashMs + 5);
+    else if (e.type === 'hold-start') setTimeout(tickNow, Math.max(player.opts.holdMs, player.opts.mashMs) + 5);
     if (e.type === 'wrong') flash(e.midi, 'wrong');
     else if (e.type === 'advance') { shownCnt = ''; flash(e.note.midi, 'ok'); renderWait(); }
     else if (e.type === 'done') finish();
@@ -370,13 +378,12 @@ mic.setSensitivity(settings.micSens);
 let micState = 'off';
 function onMicNote(e) {
   if (e.type === 'on') {
-    let m = e.midi;
-    const cur = player?.current;
-    if (settings.micOctave && cur && m !== cur.midi && Math.abs(m - cur.midi) === 12) m = cur.midi;
+    const m = matchExpected(e.midi, player?.current?.midi, settings.micOctave);
+    if (m == null) return; // only the note we are waiting for counts
     micMap.set(e.midi, m);
     inputOn(m, 'mic');
-  } else {
-    const m = micMap.get(e.midi) ?? e.midi;
+  } else if (micMap.has(e.midi)) {
+    const m = micMap.get(e.midi);
     micMap.delete(e.midi);
     inputOff(m, 'mic');
   }
@@ -386,6 +393,9 @@ function onMicFrame(f) {
   $('micLevel').style.width = Math.min(100, Math.sqrt(f.rms / 0.3) * 100).toFixed(1) + '%';
   const heard = mic.tracker.active;
   $('micHeard').textContent = heard != null ? `${noteName(heard) || '♯/♭'} (${heard})` : '—';
+  // Raw pitch on this frame, to see what the mic hears when a note is missed.
+  $('micRaw').textContent = f.midi != null && f.rms > mic.tracker.o.minRms
+    ? `ahora: ${noteName(f.midi) || '♯/♭'} ${f.midi} · ${Math.round(f.clarity * 100)}%` : '';
 }
 const MIC_TEXT = {
   off: 'Apagado.',

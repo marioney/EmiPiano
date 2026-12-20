@@ -287,3 +287,4 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
 .mic-heard { margin: 0; font-weight: 500; }
 .mic-heard b { font-size: 20px; }
 .midi-dot.mic { background: #ffd166; }
+.mic-raw { color: var(--mute); font-size: 14px; margin-inline-start: 8px; }
