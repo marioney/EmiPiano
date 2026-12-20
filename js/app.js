@@ -60,7 +60,9 @@ function route() {
 }
 addEventListener('hashchange', route);
 
+let updateReady = false;
 function showHome() {
+  if (updateReady) { location.reload(); return; }
   stopListen();
   cancelAnimationFrame(raf);
   song = player = null;
@@ -481,5 +483,13 @@ initMidi();
 if (settings.mic) applyMic();
 addEventListener('pointerdown', () => { if (synth.ctx?.state === 'suspended') synth.ctx.resume(); });
 if ('serviceWorker' in navigator && !window.EmiNative && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+  // When a new version has been installed, reload once so it shows straight away
+  // (on the song list; never in the middle of a song).
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || updateReady) return;
+    updateReady = true;
+    if (playView.hidden) location.reload();
+  });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
