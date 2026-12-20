@@ -1,0 +1,399 @@
+// "Toca la tecla" — UI, input (MIDI / touch / computer keyboard), Escuchar, adult panel.
+import { Player, orderSongs, usedKeys, handOf, noteName, isWhite, isLong, listenTimeline } from './logic.js';
+import { Synth } from './synth.js';
+
+const $ = id => document.getElementById(id);
+const homeView = $('home'), playView = $('play'), grid = $('grid'), kbd = $('kbd'), phrase = $('phrase');
+const listenBtn = $('listenBtn'), celebrate = $('celebrate');
+
+const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
+const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+const settings = { tempo: 'lento', holdLongs: true, hintMs: 4000, touchWithMidi: false, ...load(LS_SET) };
+let stars = load(LS_STARS) || {};
+
+const synth = new Synth();
+let songs = [];
+let song = null, player = null;
+let keyEls = new Map();
+let listening = null;
+let celebrating = false;
+let raf = 0;
+
+const STAR = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4l13.5 29.5 32 3.5-24 21.8 6.8 31.6L50 74.3 21.7 90.4l6.8-31.6-24-21.8 32-3.5z"/></svg>';
+const figure = long => `<svg class="fig" viewBox="0 0 34 60" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 49a13 9.5 0 1 0 26 0a13 9.5 0 1 0-26 0Z${long ? 'M7 49a8 5.5 0 1 0 16 0a8 5.5 0 1 0-16 0Z' : ''}"/><rect fill="currentColor" x="24" y="5" width="4" height="44"/></svg>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// ---------------------------------------------------------------- home
+function renderHome() {
+  grid.innerHTML = songs.map((s, i) => {
+    const n = stars[s.id] || 0;
+    const st = STAR.repeat(Math.min(n, 5)) + (n > 5 ? `<span>×${n}</span>` : '');
+    return `<button class="card" data-id="${s.id}" aria-label="${i + 1}. ${esc(s.title)}${n ? `, ${n} estrellas` : ''}">
+      <span class="num">${i + 1}</span>
+      <span class="hands">${s.twoHands ? '<i class="L"></i>' : ''}<i class="R"></i></span>
+      <strong class="ttl">${esc(s.title)}</strong>
+      <span class="lvl" aria-label="Dificultad ${s.level} de 3">${[1, 2, 3].map(k => `<i class="${k <= s.level ? 'on' : ''}"></i>`).join('')}</span>
+      <span class="stars">${st}</span>
+    </button>`;
+  }).join('');
+}
+grid.addEventListener('click', e => {
+  const b = e.target.closest('.card');
+  if (!b) return;
+  synth.ensure(); // unlock audio on a user gesture
+  location.hash = '#/' + b.dataset.id;
+});
+
+// ---------------------------------------------------------------- routing (Android back button returns home)
+function route() {
+  const id = (location.hash.match(/^#\/(\w+)/) || [])[1];
+  const s = songs.find(x => x.id === id);
+  if ($('adult').open) $('adult').close();
+  if (s) openSong(s); else showHome();
+}
+addEventListener('hashchange', route);
+
+function showHome() {
+  stopListen();
+  cancelAnimationFrame(raf);
+  song = player = null;
+  celebrating = false;
+  celebrate.hidden = true;
+  playView.hidden = true;
+  homeView.hidden = false;
+  renderHome();
+  keepAwake(false);
+}
+
+function openSong(s) {
+  stopListen();
+  song = s;
+  player = new Player(s, { holdLongs: settings.holdLongs, hintMs: settings.hintMs });
+  player.reset(performance.now());
+  celebrating = false;
+  celebrate.hidden = true;
+  $('songTitle').textContent = s.title;
+  $('songSub').textContent = s.sub;
+  const used = usedKeys(s);
+  $('legL').hidden = ![...used].some(m => m < s.split);
+  buildKeyboard(used);
+  homeView.hidden = true;
+  playView.hidden = false;
+  renderWait();
+  cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(loop);
+  keepAwake(true);
+}
+
+// ---------------------------------------------------------------- keyboard drawing
+function buildKeyboard(used) {
+  const whites = [];
+  for (let m = song.low; m <= song.high; m++) if (isWhite(m)) whites.push(m);
+  const n = whites.length;
+  kbd.style.setProperty('--n', n);
+  let html = '<div class="keys">';
+  for (const m of whites) {
+    const u = used.has(m);
+    html += `<div class="w ${handOf(song, m)}${u ? ' used' : ''}" data-m="${m}"><span class="fill"></span>`
+      + (u ? `<span class="dot"></span><span class="lbl">${noteName(m)}</span>` : '')
+      + '<span class="cnt"></span></div>';
+  }
+  for (let m = song.low + 1; m < song.high; m++) {
+    if (isWhite(m)) continue;
+    const i = whites.indexOf(m - 1);
+    html += `<div class="b" data-m="${m}" style="left:calc(${((i + 1) / n) * 100}% - var(--kw) * .2875)"></div>`;
+  }
+  const c = whites.indexOf(60);
+  if (c >= 0) html += `<div class="dc" style="left:${((c + 0.5) / n) * 100}%"><i></i>Do central</div>`;
+  html += '</div>';
+  kbd.innerHTML = html;
+  keyEls = new Map([...kbd.querySelectorAll('[data-m]')].map(el => [+el.dataset.m, el]));
+  sizeKeys();
+}
+function sizeKeys() {
+  const n = +kbd.style.getPropertyValue('--n') || 15;
+  const kw = kbd.clientWidth / (n + 28 / 80);
+  document.documentElement.style.setProperty('--kw', kw.toFixed(2) + 'px');
+}
+new ResizeObserver(sizeKeys).observe(kbd);
+
+let litEl = null;
+function setLit(m, long = false) {
+  if (litEl) {
+    litEl.classList.remove('lit', 'long', 'hint', 'holding');
+    litEl.style.removeProperty('--p');
+    const c = litEl.querySelector('.cnt'); if (c) c.textContent = '';
+  }
+  litEl = m == null ? null : keyEls.get(m) || null;
+  if (litEl) { litEl.classList.add('lit'); litEl.classList.toggle('long', long); }
+}
+
+function renderPhrase(li, ci) {
+  const line = song.lines[li];
+  phrase.innerHTML = line.map(([m, b], i) => {
+    const st = i < ci ? 'past' : i === ci ? 'cur' : 'next';
+    return `<span class="nt ${st} ${handOf(song, m)}${b >= 2 && i < line.length - 1 ? ' gap' : ''}">${figure(isLong(b))}<b>${noteName(m)}</b></span>`;
+  }).join('');
+}
+
+function renderWait() {
+  const cur = player.current;
+  if (!cur) { setLit(null); renderPhrase(song.lines.length - 1, Infinity); return; }
+  setLit(cur.midi, player.needsHold(cur));
+  renderPhrase(cur.line, cur.idx);
+}
+
+function flash(m, cls) {
+  const el = keyEls.get(m);
+  if (!el || (cls === 'wrong' && el.classList.contains('lit'))) return;
+  el.classList.remove(cls);
+  void el.offsetWidth; // restart the animation
+  el.classList.add(cls);
+  clearTimeout(el['_' + cls]);
+  el['_' + cls] = setTimeout(() => el.classList.remove(cls), 300);
+}
+
+// ---------------------------------------------------------------- wait mode loop
+let shownCnt = '';
+function loop() {
+  raf = requestAnimationFrame(loop);
+  if (!player || listening || celebrating) return;
+  const t = performance.now();
+  handle(player.tick(t));
+  if (!litEl) return;
+  const p = player.holdProgress(t);
+  litEl.style.setProperty('--p', p == null ? 0 : p);
+  litEl.classList.toggle('holding', p != null);
+  const cnt = p == null ? '' : p < 0.5 ? '1' : '2';
+  if (cnt !== shownCnt) { shownCnt = cnt; const c = litEl.querySelector('.cnt'); if (c) c.textContent = cnt; }
+  litEl.classList.toggle('hint', player.hintActive(t));
+}
+
+function handle(events) {
+  for (const e of events) {
+    if (e.type === 'wrong') flash(e.midi, 'wrong');
+    else if (e.type === 'advance') { shownCnt = ''; flash(e.note.midi, 'ok'); renderWait(); }
+    else if (e.type === 'done') finish();
+  }
+}
+
+function finish() {
+  celebrating = true;
+  stars[song.id] = (stars[song.id] || 0) + 1;
+  save(LS_STARS, stars);
+  setTimeout(() => {
+    if (!celebrating) return;
+    setLit(null);
+    celebrate.hidden = false;
+    synth.fanfare();
+  }, 450);
+}
+
+function restart() {
+  stopListen();
+  celebrating = false;
+  celebrate.hidden = true;
+  player.opts.holdLongs = settings.holdLongs;
+  player.opts.hintMs = settings.hintMs;
+  player.reset(performance.now());
+  renderWait();
+}
+
+// ---------------------------------------------------------------- input
+const touchVoices = new Map();
+function inputOn(m, src) {
+  if (!player || listening || celebrating) return;
+  if (src !== 'midi') { touchVoices.get(m)?.release(); touchVoices.set(m, synth.note(m)); }
+  keyEls.get(m)?.classList.add('down');
+  handle(player.noteOn(m, performance.now()));
+}
+function inputOff(m, src) {
+  if (src !== 'midi') { touchVoices.get(m)?.release(); touchVoices.delete(m); }
+  keyEls.get(m)?.classList.remove('down');
+  if (player) handle(player.noteOff(m, performance.now()));
+}
+
+const touchActive = () => midi.status !== 'connected' || settings.touchWithMidi;
+const pointers = new Map();
+kbd.addEventListener('pointerdown', e => {
+  const el = e.target.closest('[data-m]');
+  if (!el || !touchActive()) return;
+  e.preventDefault();
+  kbd.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, +el.dataset.m);
+  inputOn(+el.dataset.m, 'touch');
+});
+const pointerEnd = e => {
+  if (!pointers.has(e.pointerId)) return;
+  inputOff(pointers.get(e.pointerId), 'touch');
+  pointers.delete(e.pointerId);
+};
+kbd.addEventListener('pointerup', pointerEnd);
+kbd.addEventListener('pointercancel', pointerEnd);
+kbd.addEventListener('contextmenu', e => e.preventDefault());
+
+// Computer keyboard, handy for testing without a piano (uses physical key positions).
+const KEYMAP = {
+  KeyZ: 48, KeyX: 50, KeyC: 52, KeyV: 53, KeyB: 55, KeyN: 57, KeyM: 59, Comma: 60, Period: 62, Slash: 64,
+  KeyA: 60, KeyS: 62, KeyD: 64, KeyF: 65, KeyG: 67, KeyH: 69, KeyJ: 71, KeyK: 72, KeyL: 74, Semicolon: 76, Quote: 77,
+};
+addEventListener('keydown', e => {
+  if (playView.hidden || e.repeat || e.ctrlKey || e.metaKey || e.altKey || $('adult').open) return;
+  const m = KEYMAP[e.code];
+  if (m != null) { e.preventDefault(); inputOn(m, 'kbd'); }
+});
+addEventListener('keyup', e => { const m = KEYMAP[e.code]; if (m != null) inputOff(m, 'kbd'); });
+
+// ---------------------------------------------------------------- Escuchar
+function startListen() {
+  if (listening) { stopListen(); return; }
+  if (celebrating) return;
+  const tl = listenTimeline(song, settings.tempo === 'lento');
+  const t0 = synth.now + 0.15;
+  tl.clicks.forEach(c => synth.click(t0 + c.t, c.n === 1));
+  tl.notes.forEach(n => synth.note(n.midi, t0 + n.t, n.on));
+  listening = { tl, t0, i: 0, key: '' };
+  listenBtn.classList.add('playing');
+  listenBtn.setAttribute('aria-label', 'Parar');
+  setLit(null);
+  listenFrame();
+}
+function listenFrame() {
+  if (!listening) return;
+  const L = listening, tl = L.tl;
+  const t = synth.now - L.t0;
+  const countEnd = tl.clicks.length * tl.beat;
+  if (t >= tl.total + 0.4) { stopListen(); return; }
+  if (t < countEnd) {
+    const n = Math.min(tl.clicks.length, Math.floor(Math.max(0, t) / tl.beat) + 1);
+    const key = 'c' + n;
+    if (key !== L.key) { L.key = key; setLit(null); phrase.innerHTML = `<span class="count">${n}</span>`; }
+  } else {
+    while (L.i < tl.notes.length - 1 && t >= tl.notes[L.i].t + tl.notes[L.i].d) L.i++;
+    const n = tl.notes[L.i];
+    const on = t < n.t + n.on;
+    const key = n.pos + (on ? '+' : '-');
+    if (key !== L.key) {
+      L.key = key;
+      setLit(on ? n.midi : null);
+      renderPhrase(n.line, n.idx);
+    }
+  }
+  L.raf = requestAnimationFrame(listenFrame);
+}
+function stopListen() {
+  if (!listening) return;
+  cancelAnimationFrame(listening.raf);
+  listening = null;
+  synth.stopAll();
+  touchVoices.clear();
+  listenBtn.classList.remove('playing');
+  listenBtn.setAttribute('aria-label', 'Escuchar la canción');
+  if (player) { player.lastProgress = performance.now(); renderWait(); }
+}
+
+$('homeBtn').addEventListener('click', () => { location.hash = ''; });
+$('celHomeBtn').addEventListener('click', () => { location.hash = ''; });
+$('restartBtn').addEventListener('click', restart);
+$('againBtn').addEventListener('click', restart);
+listenBtn.addEventListener('click', () => { synth.ensure(); startListen(); });
+
+// ---------------------------------------------------------------- MIDI
+const midi = { access: null, status: 'init', names: [] };
+async function initMidi() {
+  if (!navigator.requestMIDIAccess) { midi.status = 'unsupported'; updateMidiUI(); return; }
+  try {
+    midi.access = await navigator.requestMIDIAccess();
+    midi.access.onstatechange = bindMidi;
+    bindMidi();
+  } catch (e) {
+    midi.status = 'denied';
+    updateMidiUI();
+  }
+}
+function bindMidi() {
+  const inputs = [...midi.access.inputs.values()].filter(i => i.state === 'connected');
+  inputs.forEach(i => { i.onmidimessage = onMidi; });
+  midi.names = inputs.map(i => i.name || 'Dispositivo MIDI');
+  midi.status = inputs.length ? 'connected' : 'none';
+  updateMidiUI();
+}
+function onMidi(e) {
+  const [st, d1, d2 = 0] = e.data;
+  const cmd = st & 0xf0;
+  if (cmd === 0x90 && d2 > 0) inputOn(d1, 'midi');
+  else if (cmd === 0x80 || cmd === 0x90) inputOff(d1, 'midi');
+}
+const MIDI_TEXT = {
+  init: 'Buscando…',
+  unsupported: 'Este navegador no tiene Web MIDI. Usa Chrome en Android o en el ordenador. Mientras, se toca en la pantalla.',
+  denied: 'Chrome no ha dado permiso MIDI. Actívalo en los ajustes del sitio (candado junto a la dirección) y pulsa «Buscar piano».',
+  none: 'No hay piano conectado. Enciende el piano y conecta el cable USB (en la tablet, con adaptador OTG). Mientras, se toca en la pantalla.',
+};
+function updateMidiUI() {
+  const on = midi.status === 'connected';
+  $('midiStatus').textContent = on ? 'Conectado: ' + midi.names.join(', ') : MIDI_TEXT[midi.status];
+  $('midiDot').classList.toggle('on', on);
+}
+$('midiRetry').addEventListener('click', initMidi);
+
+// ---------------------------------------------------------------- adult panel (hold the gear 2 s)
+const adultBtn = $('adultBtn'), dlg = $('adult');
+let lpTimer = 0;
+adultBtn.addEventListener('pointerdown', () => {
+  adultBtn.classList.add('pressing');
+  lpTimer = setTimeout(() => { adultBtn.classList.remove('pressing'); openAdult(); }, 2000);
+});
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) {
+  adultBtn.addEventListener(ev, () => { clearTimeout(lpTimer); adultBtn.classList.remove('pressing'); });
+}
+adultBtn.addEventListener('contextmenu', e => e.preventDefault());
+
+function openAdult() {
+  dlg.querySelectorAll('input[name=tempo]').forEach(r => { r.checked = r.value === settings.tempo; });
+  $('optHold').checked = settings.holdLongs;
+  $('optHint').value = String(settings.hintMs);
+  $('optTouch').checked = settings.touchWithMidi;
+  updateMidiUI();
+  dlg.showModal();
+}
+dlg.addEventListener('change', () => {
+  settings.tempo = dlg.querySelector('input[name=tempo]:checked')?.value || 'lento';
+  settings.holdLongs = $('optHold').checked;
+  settings.hintMs = +$('optHint').value;
+  settings.touchWithMidi = $('optTouch').checked;
+  save(LS_SET, settings);
+});
+$('resetStars').addEventListener('click', () => {
+  if (!confirm('¿Borrar todas las estrellas?')) return;
+  stars = {};
+  save(LS_STARS, stars);
+  renderHome();
+});
+
+// ---------------------------------------------------------------- screen stays on while playing
+let wake = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wake && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      wake = await navigator.wakeLock.request('screen');
+      wake.addEventListener('release', () => { wake = null; });
+    } else if (!on && wake) {
+      await wake.release();
+      wake = null;
+    }
+  } catch (e) { /* not available */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { if (!playView.hidden) keepAwake(true); }
+  else stopListen();
+});
+
+// ---------------------------------------------------------------- boot
+songs = orderSongs(await (await fetch('data/songs.json')).json());
+route();
+initMidi();
+if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
