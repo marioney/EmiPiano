@@ -3,6 +3,7 @@ package io.github.marioney.emipiano;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.media.midi.MidiDevice;
 import android.media.midi.MidiDeviceInfo;
@@ -54,6 +55,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private WebView web;
     private PermissionRequest pendingMic;
+    private boolean playMode = false; // a song is open: landscape, full screen
 
     private MidiManager midi;
     private boolean midiCallbackOn = false;
@@ -68,7 +70,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(0xFF16141A);
         setContentView(web);
-        hideSystemBars();
+        applyMode();
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -212,6 +214,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void midiReady() { ui.post(MainActivity.this::startMidi); }
 
+        /** Song open: landscape and full screen. Song list: the phone's own orientation, with bars. */
+        @JavascriptInterface
+        public void setPlayMode(final boolean on) {
+            ui.post(() -> { playMode = on; applyMode(); });
+        }
+
         /** Opens Android's share menu (mail, Drive, WhatsApp...) with a text report. */
         @JavascriptInterface
         public void share(final String title, final String text) {
@@ -242,17 +250,27 @@ public class MainActivity extends Activity {
         return "application/octet-stream";
     }
 
+    private void applyMode() {
+        setRequestedOrientation(playMode ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        systemBars(!playMode);
+    }
+
     @SuppressWarnings("deprecation")
-    private void hideSystemBars() {
+    private void systemBars(boolean show) {
         if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
+            getWindow().setDecorFitsSystemWindows(show);
             WindowInsetsController c = getWindow().getInsetsController();
-            if (c != null) {
+            if (c == null) return;
+            if (show) {
+                c.show(WindowInsets.Type.systemBars());
+            } else {
                 c.hide(WindowInsets.Type.systemBars());
                 c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             }
         } else {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            getWindow().getDecorView().setSystemUiVisibility(show ? View.SYSTEM_UI_FLAG_VISIBLE
+                    : View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
@@ -262,7 +280,7 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) hideSystemBars();
+        if (hasFocus) systemBars(!playMode);
     }
 
     @Override

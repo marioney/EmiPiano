@@ -56,7 +56,7 @@ from the same link and open it: Android offers *Update* and keeps the stars and 
 - Android's WebView has no Web MIDI, so `MainActivity.java` reads USB MIDI with `android.media.midi`
   and passes the notes to the page (`window.__nativeMidi`). The same game code runs as on the web.
 - It asks Android for the microphone permission when the mic option is turned on.
-- Full screen, landscape, screen stays on; the back button goes from a song to the song list.
+- The song list follows the phone's orientation and keeps the system bars (easy to leave the app); a song opens full screen in landscape. The screen stays on; the back button goes from a song to the song list.
 
 Build it (no Gradle, just the Android SDK and a JDK), then copy it to `download/` to publish:
 
