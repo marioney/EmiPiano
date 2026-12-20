@@ -308,6 +308,16 @@ listenBtn.addEventListener('click', () => { synth.ensure(); startListen(); });
 // ---------------------------------------------------------------- MIDI
 const midi = { access: null, status: 'init', names: [] };
 async function initMidi() {
+  if (window.EmiNative) { // inside the Android app: USB MIDI comes from native code
+    window.__nativeMidi = (st, d1, d2) => onMidi({ data: [st, d1, d2] });
+    window.__nativeMidiState = names => {
+      midi.names = names || [];
+      midi.status = names == null ? 'unsupported' : names.length ? 'connected' : 'none';
+      updateMidiUI();
+    };
+    window.EmiNative.midiReady();
+    return;
+  }
   if (!navigator.requestMIDIAccess) { midi.status = 'unsupported'; updateMidiUI(); return; }
   try {
     midi.access = await navigator.requestMIDIAccess();
@@ -333,7 +343,7 @@ function onMidi(e) {
 }
 const MIDI_TEXT = {
   init: 'Buscando…',
-  unsupported: 'Este navegador no tiene Web MIDI. Usa Chrome en Android o en el ordenador. Mientras, se toca en la pantalla.',
+  unsupported: 'No hay MIDI en este navegador o dispositivo. Usa Chrome en Android o en el ordenador, o el micrófono. Mientras, se toca en la pantalla.',
   denied: 'Chrome no ha dado permiso MIDI. Actívalo en los ajustes del sitio (candado junto a la dirección) y pulsa «Buscar piano».',
   none: 'No hay piano conectado. Enciende el piano y conecta el cable USB (en la tablet, con adaptador OTG), o usa el micrófono (más abajo). Mientras, se toca en la pantalla.',
 };
@@ -470,6 +480,6 @@ route();
 initMidi();
 if (settings.mic) applyMic();
 addEventListener('pointerdown', () => { if (synth.ctx?.state === 'suspended') synth.ctx.resume(); });
-if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+if ('serviceWorker' in navigator && !window.EmiNative && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

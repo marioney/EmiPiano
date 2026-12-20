@@ -43,8 +43,23 @@ python3 -m http.server 8765
 Then open http://localhost:8765. Web MIDI is allowed on localhost. The service worker is skipped on
 localhost so edits show up straight away.
 
-## Android app later
+## Android app (APK)
 
-Android's WebView has **no Web MIDI**, so a plain Capacitor/WebView wrapper would lose the piano. The
-route that keeps MIDI is a **Trusted Web Activity** (Bubblewrap / PWABuilder), which runs this same
-site inside Chrome. Capacitor would need a native MIDI plugin.
+**Download:** https://marioney.github.io/EmiPiano/download/TocaLaTecla.apk. Open it on the tablet
+and allow "install unknown apps" for the browser when Android asks.
+
+`android-app/` is a small native wrapper with the web app inside it, so it works fully offline:
+- Android's WebView has no Web MIDI, so `MainActivity.java` reads USB MIDI with `android.media.midi`
+  and passes the notes to the page (`window.__nativeMidi`). The same game code runs as on the web.
+- It asks Android for the microphone permission when the mic option is turned on.
+- Full screen, landscape, screen stays on; the back button goes from a song to the song list.
+
+Build it (no Gradle, just the Android SDK and a JDK), then copy it to `download/` to publish:
+
+```bash
+android-app/build.sh && cp android-app/build/TocaLaTecla.apk download/
+```
+
+The first build creates the signing key `android-app/emipiano.keystore` and its password in
+`android-app/keystore.properties`. Both stay out of git. **Back them up**: Android only installs
+an update over the old app if it is signed with the same key.
