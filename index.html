@@ -31,7 +31,11 @@
     <button id="homeBtn" class="big-btn" aria-label="Volver a las canciones">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3 2 11.5h3V21h5.5v-6h3v6H19v-9.5h3z"/></svg>
     </button>
-    <div class="titles"><h2 id="songTitle"></h2><span id="songSub"></span><span id="midiDot" class="midi-dot" title="Piano conectado"></span></div>
+    <div class="titles">
+      <h2 id="songTitle"></h2><span id="songSub" class="sub"></span>
+      <span id="path" class="path" aria-hidden="true"></span>
+      <span id="midiDot" class="midi-dot" title="Piano conectado"></span>
+    </div>
     <button id="listenBtn" class="big-btn listen" aria-label="Escuchar la canción">
       <svg class="i-listen" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
       <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true"><rect fill="currentColor" x="6" y="6" width="12" height="12" rx="2"/></svg>
@@ -39,8 +43,8 @@
     <button id="restartBtn" class="big-btn" aria-label="Empezar otra vez">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5V1.5L7 6.5l5 5V8a6 6 0 1 1-6 6H4a8 8 0 1 0 8-9z"/></svg>
     </button>
+    <section id="phrase" class="phrase" aria-live="polite"></section>
   </header>
-  <section id="phrase" class="phrase" aria-live="polite"></section>
   <section class="kbd-wrap"><div id="kbd" class="kbd"></div></section>
   <footer class="legend">
     <span id="legL" class="leg-l"><i></i>Mano izquierda</span>
@@ -48,15 +52,18 @@
   </footer>
 
   <div id="celebrate" class="celebrate" hidden>
+    <span class="burst" aria-hidden="true"></span>
     <svg class="big-star" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4l13.5 29.5 32 3.5-24 21.8 6.8 31.6L50 74.3 21.7 90.4l6.8-31.6-24-21.8 32-3.5z"/></svg>
+    <div class="cel-side">
     <p class="bravo">¡Muy bien!</p>
     <div class="cel-btns">
-      <button id="againBtn" class="big-btn xl" aria-label="Otra vez">
+      <button id="againBtn" class="big-btn xl again" aria-label="Otra vez">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5V1.5L7 6.5l5 5V8a6 6 0 1 1-6 6H4a8 8 0 1 0 8-9z"/></svg>
       </button>
       <button id="celHomeBtn" class="big-btn xl" aria-label="Volver a las canciones">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3 2 11.5h3V21h5.5v-6h3v6H19v-9.5h3z"/></svg>
       </button>
+    </div>
     </div>
   </div>
 </main>
@@ -64,14 +71,20 @@
 <!-- Adult panel -->
 <dialog id="adult" class="adult">
   <form method="dialog">
-    <h2>Ajustes</h2>
+    <header class="adult-top">
+      <h2>Ajustes</h2>
+      <button class="x-btn" value="close" aria-label="Cerrar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
     <section>
-      <h3>Piano (MIDI)</h3>
+      <h3>Piano por cable (MIDI)</h3>
       <p id="midiStatus" class="midi-status">…</p>
       <button type="button" id="midiRetry" class="btn">Buscar piano</button>
     </section>
     <section>
-      <h3>Micrófono (si no hay cable)</h3>
+      <h3>Micrófono</h3>
+      <p class="tip">Para cuando no hay cable.</p>
       <label><input type="checkbox" id="optMic"> Escuchar el piano con el micrófono</label>
       <label>Sensibilidad
         <select id="optMicSens">
@@ -88,7 +101,7 @@
       <p class="tip">Pon la tablet cerca del piano, con el volumen del piano a media altura. Funciona mejor sin ruido ni música alrededor.</p>
     </section>
     <section>
-      <h3>Escuchar</h3>
+      <h3>Velocidad de «Escuchar»</h3>
       <label><input type="radio" name="tempo" value="lento"> Lento (negra = 1,5 tiempos)</label>
       <label><input type="radio" name="tempo" value="normal"> Normal</label>
     </section>
@@ -119,7 +132,7 @@
       <button type="button" id="resetStars" class="btn danger">Reiniciar estrellas</button>
     </section>
     <p class="tip">En el ordenador también puedes tocar con el teclado: A S D F G H J K… = Do Re Mi Fa Sol La Si Do (Do central), Z X C V B N M = octava de abajo.</p>
-    <p class="tip">Versión <span id="appVersion"></span></p>
+    <p class="tip version">Versión <span id="appVersion"></span></p>
     <button class="btn primary" value="close">Cerrar</button>
   </form>
 </dialog>

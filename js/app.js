@@ -11,7 +11,7 @@ const listenBtn = $('listenBtn'), celebrate = $('celebrate');
 const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
-const APP_VERSION = 'v12'; // keep equal to VERSION in sw.js
+const APP_VERSION = 'v13'; // keep equal to VERSION in sw.js
 const SETTINGS_REV = 2; // rev 2: microphone on and normal Escuchar speed by default
 const settings = {
   tempo: 'normal', holdLongs: true, holdMs: 1000, hintMs: 4000, touchWithMidi: false,
@@ -38,16 +38,27 @@ const figure = long => `<span class="fig ${long ? 'long' : 'short'}" aria-hidden
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // ---------------------------------------------------------------- home
+// The song list is drawn as one octave of a piano: one ivory key per song, with a picture
+// she can recognise without reading. Black keys sit where a real octave has them.
+const PICS = {
+  navidad: '🔔', maria: '🐑', granja: '🐮', estrellita: '🌟',
+  alegria: '😊', mundo: '🌍', paz: '🌙', pollitos: '🐥',
+};
+const BLACK_AFTER = new Set([0, 1, 3, 4, 5]); // Do# Re# · Fa# Sol# La#
 function renderHome() {
   grid.innerHTML = songs.map((s, i) => {
     const n = stars[s.id] || 0;
     const st = STAR.repeat(Math.min(n, 5)) + (n > 5 ? `<span>×${n}</span>` : '');
-    return `<button class="card" data-id="${s.id}" aria-label="${i + 1}. ${esc(s.title)}${n ? `, ${n} estrellas` : ''}">
-      <span class="num">${i + 1}</span>
-      <span class="hands">${s.twoHands ? '<i class="L"></i>' : ''}<i class="R"></i></span>
-      <strong class="ttl">${esc(s.title)}</strong>
-      <span class="lvl" aria-label="Dificultad ${s.level} de 3">${[1, 2, 3].map(k => `<i class="${k <= s.level ? 'on' : ''}"></i>`).join('')}</span>
+    return `<button class="card${BLACK_AFTER.has(i) ? ' bk' : ''}" data-id="${s.id}" aria-label="${i + 1}. ${esc(s.title)}${n ? `, ${n} estrellas` : ''}">
       <span class="stars">${st}</span>
+      <span class="pic" aria-hidden="true">${PICS[s.id] || '🎵'}</span>
+      <span class="txt">
+        <strong class="ttl">${esc(s.title)}</strong>
+        <span class="meta">
+          <span class="hands">${s.twoHands ? '<i class="L"></i>' : ''}<i class="R"></i></span>
+          <span class="lvl" aria-label="Dificultad ${s.level} de 3">${[1, 2, 3].map(k => `<i class="${k <= s.level ? 'on' : ''}"></i>`).join('')}</span>
+        </span>
+      </span>
     </button>`;
   }).join('');
 }
@@ -158,6 +169,7 @@ function setLit(m, long = false) {
 
 function renderPhrase(li, ci) {
   const line = song.lines[li];
+  phrase.style.setProperty('--k', line.length);
   phrase.innerHTML = line.map(([m, b], i) => {
     const st = i < ci ? 'past' : i === ci ? 'cur' : 'next';
     return `<span class="nt ${st} ${handOf(song, m)}${b >= 2 && i < line.length - 1 ? ' gap' : ''}">${figure(isLong(b))}<b>${noteName(m)}</b></span>`;
@@ -166,8 +178,17 @@ function renderPhrase(li, ci) {
 }
 let curFig = null;
 
+// Progress along the song: one small dot per phrase, and the star waiting at the end.
+function renderPath(line) {
+  const p = $('path');
+  const html = song.lines.map((_, i) => `<i class="${i < line ? 'done' : i === line ? 'cur' : ''}"></i>`).join('')
+    + `<svg class="goal${line >= song.lines.length ? ' won' : ''}" viewBox="0 0 100 100"><path d="M50 4l13.5 29.5 32 3.5-24 21.8 6.8 31.6L50 74.3 21.7 90.4l6.8-31.6-24-21.8 32-3.5z"/></svg>`;
+  if (p.innerHTML !== html) p.innerHTML = html;
+}
+
 function renderWait() {
   const cur = player.current;
+  renderPath(cur ? cur.line : song.lines.length);
   if (!cur) { setLit(null); renderPhrase(song.lines.length - 1, Infinity); return; }
   setLit(cur.midi, player.needsHold(cur));
   renderPhrase(cur.line, cur.idx);
@@ -383,6 +404,7 @@ const MIDI_TEXT = {
 function updateMidiUI() {
   const on = midi.status === 'connected';
   $('midiStatus').textContent = on ? 'Conectado: ' + midi.names.join(', ') : MIDI_TEXT[midi.status];
+  $('midiStatus').dataset.state = { connected: 'ok', init: 'wait', none: 'off' }[midi.status] || 'bad';
   updateDot();
 }
 function updateDot() {
@@ -433,6 +455,7 @@ const MIC_TEXT = {
 function setMicState(st) {
   micState = st;
   $('micStatus').textContent = MIC_TEXT[st];
+  $('micStatus').dataset.state = { on: 'ok', starting: 'wait', off: 'off' }[st] || 'bad';
   if (st !== 'on') { $('micLevel').style.width = '0'; $('micHeard').textContent = '—'; }
   updateDot();
 }
