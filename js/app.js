@@ -12,7 +12,7 @@ const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
 const settings = {
-  tempo: 'lento', holdLongs: true, hintMs: 4000, touchWithMidi: false,
+  tempo: 'lento', holdLongs: true, holdMs: 1000, hintMs: 4000, touchWithMidi: false,
   mic: false, micSens: 'media', micOctave: true,
   ...load(LS_SET),
 };
@@ -27,7 +27,8 @@ let celebrating = false;
 let raf = 0;
 
 const STAR = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4l13.5 29.5 32 3.5-24 21.8 6.8 31.6L50 74.3 21.7 90.4l6.8-31.6-24-21.8 32-3.5z"/></svg>';
-const figure = long => `<svg class="fig" viewBox="0 0 34 60" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 49a13 9.5 0 1 0 26 0a13 9.5 0 1 0-26 0Z${long ? 'M7 49a8 5.5 0 1 0 16 0a8 5.5 0 1 0-16 0Z' : ''}"/><rect fill="currentColor" x="24" y="5" width="4" height="44"/></svg>`;
+// Short note = filled circle (tap). Long note = empty ring, which fills up while the key is held.
+const figure = long => `<span class="fig ${long ? 'long' : 'short'}" aria-hidden="true"></span>`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // ---------------------------------------------------------------- home
@@ -78,7 +79,7 @@ function showHome() {
 function openSong(s) {
   stopListen();
   song = s;
-  player = new Player(s, { holdLongs: settings.holdLongs, hintMs: settings.hintMs });
+  player = new Player(s, { holdLongs: settings.holdLongs, holdMs: settings.holdMs, hintMs: settings.hintMs });
   player.reset(performance.now());
   celebrating = false;
   celebrate.hidden = true;
@@ -104,7 +105,7 @@ function buildKeyboard(used) {
   let html = '<div class="keys">';
   for (const m of whites) {
     const u = used.has(m);
-    html += `<div class="w ${handOf(song, m)}${u ? ' used' : ''}" data-m="${m}"><span class="fill"></span>`
+    html += `<div class="w ${handOf(song, m)}${u ? ' used' : ''}" data-m="${m}">`
       + (u ? `<span class="dot"></span><span class="lbl">${noteName(m)}</span>` : '')
       + '<span class="cnt"></span></div>';
   }
@@ -144,7 +145,9 @@ function renderPhrase(li, ci) {
     const st = i < ci ? 'past' : i === ci ? 'cur' : 'next';
     return `<span class="nt ${st} ${handOf(song, m)}${b >= 2 && i < line.length - 1 ? ' gap' : ''}">${figure(isLong(b))}<b>${noteName(m)}</b></span>`;
   }).join('');
+  curFig = phrase.querySelector('.nt.cur .fig.long');
 }
+let curFig = null;
 
 function renderWait() {
   const cur = player.current;
@@ -173,6 +176,7 @@ function loop() {
   if (!litEl) return;
   const p = player.holdProgress(t);
   litEl.style.setProperty('--p', p == null ? 0 : p);
+  if (curFig) curFig.style.setProperty('--p', p == null ? 0 : p);
   litEl.classList.toggle('holding', p != null);
   const cnt = p == null ? '' : p < 0.5 ? '1' : '2';
   if (cnt !== shownCnt) { shownCnt = cnt; const c = litEl.querySelector('.cnt'); if (c) c.textContent = cnt; }
@@ -211,6 +215,7 @@ function restart() {
   celebrating = false;
   celebrate.hidden = true;
   player.opts.holdLongs = settings.holdLongs;
+  player.opts.holdMs = settings.holdMs;
   player.opts.hintMs = settings.hintMs;
   player.reset(performance.now());
   renderWait();
@@ -439,6 +444,7 @@ adultBtn.addEventListener('contextmenu', e => e.preventDefault());
 function openAdult() {
   dlg.querySelectorAll('input[name=tempo]').forEach(r => { r.checked = r.value === settings.tempo; });
   $('optHold').checked = settings.holdLongs;
+  $('optHoldMs').value = String(settings.holdMs);
   $('optHint').value = String(settings.hintMs);
   $('optTouch').checked = settings.touchWithMidi;
   $('optMic').checked = settings.mic;
@@ -451,6 +457,7 @@ function openAdult() {
 dlg.addEventListener('change', () => {
   settings.tempo = dlg.querySelector('input[name=tempo]:checked')?.value || 'lento';
   settings.holdLongs = $('optHold').checked;
+  settings.holdMs = +$('optHoldMs').value;
   settings.hintMs = +$('optHint').value;
   settings.touchWithMidi = $('optTouch').checked;
   const micChanged = settings.mic !== $('optMic').checked;

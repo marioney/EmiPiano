@@ -128,7 +128,12 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
   font-size: clamp(24px, min(7.2vh, 5vw), 62px);
   font-weight: 900; line-height: 1;
 }
-.nt .fig { height: 1.05em; width: auto; margin-bottom: .08em; }
+.nt .fig { width: .78em; height: .78em; border-radius: 50%; margin-bottom: .14em; box-sizing: border-box; }
+.fig.short { background: currentColor; }                 /* filled = short: tap */
+.fig.long {                                              /* empty ring = long: hold until it is full */
+  border: .12em solid currentColor;
+  background: conic-gradient(currentColor calc(var(--p, 0) * 360deg), transparent 0);
+}
 .nt.gap { margin-inline-end: .4em; }
 .nt.next.R { color: var(--or-soft); }
 .nt.next.L { color: var(--bl-soft); }
@@ -178,11 +183,6 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
   content: ""; position: absolute; left: 13%; right: 13%; top: 0; bottom: 6.2%;
   background: #2c2c32; border-radius: 0 0 calc(var(--kw) * .05) calc(var(--kw) * .05);
 }
-.fill {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  height: calc(var(--p, 0) * 100%);
-  background: var(--hand);
-}
 .dot {
   position: absolute; left: 50%; bottom: 21.7%;
   width: calc(var(--kw) * .375); aspect-ratio: 1; border-radius: 50%;
@@ -205,9 +205,14 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
 .w.lit { background: var(--hand); }
 .w.lit .dot { background: #fff; }
 .w.lit .lbl { color: #fff; }
-.w.lit.long { background: var(--soft); }       /* long note: fills up while held */
-.w.lit.long .lbl { color: #3c3a42; }
-.w.lit.long.holding .lbl { color: #fff; }
+/* long note: a big empty ring on the key that fills like a clock while it is held */
+.w.lit.long .dot {
+  bottom: 30%;
+  width: calc(var(--kw) * .78);
+  border: calc(var(--kw) * .09) solid #fff;
+  box-sizing: border-box;
+  background: conic-gradient(#fff calc(var(--p, 0) * 360deg), transparent 0);
+}
 .w.down:not(.lit) { background: #e9e6df; }
 .w.wrong:not(.lit) { background: #cfcdd6; }
 .b.wrong, .b.down { background: #6e6c76; }
