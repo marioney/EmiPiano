@@ -1,133 +1,69 @@
-# App de piano para mi hija: "Toca la tecla"
+# Toca la tecla
 
-## Qué construimos
+Piano practice app for a 4-year-old who can't read yet. The key to play lights up on a screen
+keyboard and the app **waits** until she plays it on the real piano, then moves on. She sets the
+pace, not the music. It should feel like her videos (`reference/screens/`), "but it waits for me".
 
-Una app web (PWA) para que una niña de 4 años practique sus canciones en un piano
-digital. La app enciende en pantalla la tecla que hay que tocar y **espera** a que
-ella la toque en el piano real antes de pasar a la siguiente nota ("modo espera").
-El ritmo lo marca ella, no la música.
+- UI in Spanish; note names in solfège (Do, Re, Mi, Fa, Sol, La, Si).
+- Plain HTML/CSS/JS ES modules, no framework, no build step, no backend.
+- Published on GitHub Pages (HTTPS, needed for Web MIDI) and as an Android APK.
 
-- Idioma de la interfaz: español. Notas en solfeo: Do, Re, Mi, Fa, Sol, La, Si.
-- Se publica en **GitHub Pages** (HTTPS, necesario para Web MIDI).
-- Más adelante, quizá se empaquete como app Android (TWA o Capacitor). No es parte
-  de la primera versión, pero no tomes decisiones que lo impidan.
+## Hardware and inputs
 
-## Hardware
+- Piano: Casio Privia PX-770, USB-MIDI over USB-B (no Bluetooth). To a tablet: A-B cable + OTG adapter.
+- **MIDI**: Web MIDI in Chrome/Edge. In the APK, Android's WebView has no Web MIDI, so
+  `android-app/.../MainActivity.java` reads USB MIDI natively and calls `window.__nativeMidi`.
+- **Microphone** (on by default, for when there is no cable; also works with an acoustic piano):
+  `js/pitch.js` (McLeod pitch detection + `MicTracker` that emits note-on/off) and `js/mic.js`.
+  Only the expected note counts (`matchExpected`, optionally octave-tolerant). Ignored when MIDI is connected.
+- **Touch** on the screen keys, and the **computer keyboard** (`A S D F…` from middle C) for testing.
+- iOS has no Web MIDI: only mic or touch.
 
-- Piano: **Casio Privia PX-770**. Tiene puerto USB to Host (USB-B) y funciona
-  como dispositivo USB-MIDI estándar. No tiene Bluetooth integrado.
-- Conexión a Android: cable USB A-B desde el piano + adaptador OTG (USB-C o
-  micro-B, según la tablet o el móvil). Casio documenta exactamente esa conexión.
-- Navegador: **Chrome en Android** (soporta Web MIDI). Safari y todos los
-  navegadores de iPad/iPhone NO soportan Web MIDI, así que en iOS la app solo
-  podrá funcionar en modo táctil.
-- En ordenador: Chrome o Edge con el piano por USB también sirve, y es lo más
-  cómodo para probar.
+## Game rules (`js/logic.js`, pure, no DOM)
 
-## Funciones de la primera versión
+- Wrong notes are ignored: no red, no error sound, only a brief light-grey flash.
+- Anti-mash: several distinct notes within 150 ms never count, even if one is right.
+- Long notes (`beats >= 1.5`) must be held 1 s (adjustable, can be turned off); the key fills up and
+  shows "1, 2". Releasing early just retries.
+- Hint: the right key blinks softly after 4 s without progress.
+- End: one big star (respect `prefers-reduced-motion`). No scores or percentages.
+- Escuchar: plays the song with the Web Audio synth (`js/synth.js`) while keys light up.
+  Normal beat = 60/bpm s; slow = × 1.5.
 
-1. **Elegir canción**: pantalla inicial con tarjetas grandes, una por canción,
-   con su dificultad (1 a 3 puntos) y si es de una mano o dos. Estrellas ganadas
-   por canción, guardadas en localStorage.
-2. **Modo espera** (el principal):
-   - Se enciende la tecla de la nota actual en el teclado de pantalla, en naranja
-     (mano derecha) o azul (mano izquierda).
-   - Encima, la fila de notas de la frase actual: nombre (Do, Re...) y figura
-     (negra = corta, blanca = larga; ver "Figuras").
-   - Al recibir por MIDI el note-on correcto: la tecla se marca como acertada,
-     se pasa a la siguiente nota.
-   - Nota equivocada: se ignora. Nada de rojo ni sonidos de error. Como mucho,
-     la tecla pulsada se ve en gris claro un instante.
-   - Pista: si pasan ~4 s sin acertar, la tecla correcta parpadea suave.
-   - Anti-aporreo: si en una ventana de ~150 ms llegan varias notas distintas,
-     no cuenta como acierto aunque una sea la correcta.
-   - Blancas (opción del adulto, por defecto activada): hay que mantener la tecla
-     pulsada ~1 s (usar note-off). Mientras la mantiene, la tecla se rellena
-     poco a poco y aparece "1, 2". Si la suelta antes, la tecla sigue encendida y
-     vuelve a intentarlo.
-   - Al terminar: una estrella grande y animación corta (respetar
-     prefers-reduced-motion). Sin puntuaciones ni porcentajes.
-3. **Escuchar**: botón que toca la canción con un sintetizador Web Audio
-   (sonido tipo piano simple) mientras se encienden las teclas, como en los vídeos.
-   Tempo lento (negra = 60/bpm × 1,5 s) o normal (negra = 60/bpm s).
-4. **Modo táctil**: si no hay MIDI, ella puede tocar la tecla en la pantalla (suena
-   con el sintetizador). Sirve también para probar sin piano.
-5. **Panel del adulto**, escondido (por ejemplo, mantener pulsado un icono 2 s):
-   estado de la conexión MIDI y dispositivo detectado, tempo de Escuchar,
-   blancas sí/no, retraso de la pista, reiniciar estrellas.
-6. **PWA**: manifest + service worker para instalar en la pantalla de inicio y
-   funcionar sin conexión.
+## Design rules
 
-## Reglas de diseño (es para una niña de 4 años que aún no lee)
+- Big targets (≥ 64 px in her views), few words, pictures instead of text where possible.
+- Fixed colors: orange `#FF8A1F` right hand, blue `#2E86FF` left hand, background `#16141A`.
+- Keyboard seen from above as in the videos: note names and a colored dot on the keys the song
+  uses, black keys drawn but unused, "Do central" mark.
+- Notes in the phrase row: short = filled circle, long = empty circle that fills while held.
+- Home: the songs drawn as one piano octave, one key per song with a picture, difficulty dots, hands
+  and stars (localStorage). Home follows the device orientation; a song opens in landscape.
+- Adult panel: hold the gear for 2 s. MIDI status, mic settings and "send what it heard",
+  tempo, hold time, hint delay, reset stars, app version.
 
-- Botones grandes (mínimo 64 px en la vista de la niña), pocas palabras.
-- El teclado de pantalla se ve desde arriba, igual que en sus vídeos de
-  referencia (`reference/screens/`): teclas blancas con el nombre de la nota y un
-  punto de color en las teclas que usa la canción; teclas negras dibujadas pero
-  sin usar; marca "Do central".
-- Colores fijos: naranja #FF8A1F mano derecha, azul #2E86FF mano izquierda.
-  Fondo oscuro como en los vídeos (#16141A).
-- Pantalla horizontal en tablet; que también funcione en móvil.
-- Sin dependencias pesadas: HTML, CSS y JavaScript sin framework está bien.
-  Nada de backend.
+## Songs: `data/songs.json`
 
-## Datos de las canciones: `data/songs.json`
+Eight public-domain songs, already verified. Each: `{id, title, sub, bpm, split, low, high, count, lines}`.
+`lines` are phrases of `[midi, beats]` notes (60 = middle C). Notes below `split` are left hand.
+`low`/`high` = keyboard range. `count` = count-in beats (3 for `paz`). Never two notes at once.
+Card order, hands and difficulty are in `CATALOG` (`js/logic.js`), not the JSON order:
+navidad, maria, granja, estrellita, alegria, mundo, paz, pollitos.
 
-Ocho canciones de dominio público ya transcritas y verificadas (se usaron para
-los vídeos). Formato de cada canción:
+## Testing
 
-```json
-{"id": "navidad", "title": "Navidad, Navidad", "sub": "Jingle Bells",
- "bpm": 60, "split": 60, "low": 48, "high": 72, "count": 4,
- "lines": [[[64, 1.0], [64, 1.0], [64, 2.0]], ...]}
-```
+- `node tests/run-node.mjs` (or open `tests/index.html`). Covers game logic and mic tracking, including
+  replays of real mic recordings in `tests/fixtures/`. Run them after any logic or pitch change.
+- Local: `python3 -m http.server 8765` (the service worker is skipped on localhost).
 
-- `lines`: frases; cada nota es `[midi, tiempos]`. 60 = Do central.
-- `split`: notas por debajo de este número son mano izquierda (azul); iguales o
-  por encima, mano derecha (naranja).
-- `low` / `high`: rango del teclado de pantalla (notas MIDI, incluidas).
-- `count`: tiempos de la cuenta inicial (3 en Noche de paz, que va en 3/4).
-- Figuras: `tiempos >= 1.5` se muestra como **blanca**; lo demás como **negra**
-  (la niña solo conoce cortas y largas).
+## Releasing
 
-Orden de las tarjetas y dificultad (1 = más fácil):
+- Bump `VERSION` in `sw.js` **and** `APP_VERSION` in `js/app.js` (same value) on every deploy.
+  New files the app needs go into `ASSETS` in `sw.js`.
+- APK: `android-app/build.sh && cp android-app/build/TocaLaTecla.apk download/`. The signing key
+  (`android-app/emipiano.keystore`, `keystore.properties`) is not in git and must never be lost.
+- Don't break the APK wrapper: it relies on `window.EmiNative` and `window.__nativeMidi`.
 
-| Nº | id | Manos | Dificultad |
-| --- | --- | --- | --- |
-| 1 | navidad | derecha | 2 |
-| 2 | maria | derecha | 1 |
-| 3 | granja | dos, por turnos | 2 |
-| 4 | estrellita | dos, por turnos | 2 |
-| 5 | alegria | derecha | 1 |
-| 6 | mundo | dos, por turnos | 2 |
-| 7 | paz | dos, por turnos | 3 |
-| 8 | pollitos | dos, por turnos | 1 |
+## Not planned yet
 
-Ojo: en el JSON `pollitos` va antes que `paz`; ordena por la tabla.
-Nunca se tocan dos notas a la vez: cada nota es de una sola mano.
-
-## Material de referencia: `reference/`
-
-- `screens/`: fotogramas de los vídeos que la niña ya usa. La app debe sentirse
-  como "el vídeo, pero que me espera".
-- `make_video.py`: el script que generó esos vídeos (dibujo del teclado, colores,
-  figuras, síntesis del sonido de piano). Útil para copiar geometría y el sonido.
-- `videos-page.html`: la página de vídeos actual (solo referencia visual).
-
-## Cómo probar
-
-1. Sin piano: modo táctil en el navegador del ordenador.
-2. Con el piano por USB en el ordenador (Chrome): comprobar que aparece el
-   dispositivo MIDI, que el note-on avanza, que las blancas piden mantener y que
-   aporrear varias teclas no cuenta.
-3. En la tablet Android con OTG y Chrome, desde la URL de GitHub Pages; instalar
-   en la pantalla de inicio y probar sin conexión.
-4. Escribir unos tests mínimos de la lógica (avance, anti-aporreo, blancas)
-   separados del dibujo.
-
-## Fuera de esta versión
-
-- Detección por micrófono (para iPad o piano acústico): posible más adelante,
-  comprobando solo la frecuencia de la nota esperada.
-- Modo con ritmo (la música no espera).
-- App en Google Play.
+Rhythm mode (the music doesn't wait); Google Play release.
