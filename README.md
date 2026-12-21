@@ -67,3 +67,9 @@ android-app/build.sh && cp android-app/build/TocaLaTecla.apk download/
 The first build creates the signing key `android-app/emipiano.keystore` and its password in
 `android-app/keystore.properties`. Both stay out of git. **Back them up**: Android only installs
 an update over the old app if it is signed with the same key.
+
+## License
+
+The code and the app are released under the [MIT License](LICENSE). The eight songs in
+`data/songs.json` are traditional melodies in the public domain; only their transcription and the
+app around them are covered by the license.
