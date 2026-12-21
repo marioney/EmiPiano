@@ -4,6 +4,7 @@ import { detectPitch, decimate2, freqToMidi, midiToFreq, MicTracker, matchExpect
 import * as recLa from './fixtures/mic-estrellita-la.js';
 import * as recMi from './fixtures/mic-mi-held.js';
 import * as rec10 from './fixtures/mic-v10.js';
+import * as rec15 from './fixtures/mic-v15-re.js';
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -405,6 +406,7 @@ function replayFrames(text, minRms, note, long) {
   const tr = new MicTracker({ minRms });
   p.reset(0);
   for (const f of frames) {
+    tr.expect(p.current?.midi, true);
     for (const e of tr.push(f)) {
       const m = matchExpected(e.midi, p.current?.midi, true);
       if (m == null) continue;
@@ -422,6 +424,20 @@ test('mic, real recording: a soft long La whose attack dies fast is still being 
 
 test('mic, real recording: Re struck while Sol still rings counts (heard as a low Sol)', () => {
   eq(replayFrames(rec10.reAfterSol, rec10.minRms, 62, false).pos, 1, 'Re counted:');
+});
+
+test('mic, real recording: Re after Sol heard as Re2, Sol2 and Re3 in turn still counts (v15)', () => {
+  eq(replayFrames(rec15.reFirst, rec15.minRms, 62, false).pos, 1, 'first Re counted:');
+  eq(replayFrames(rec15.reSecond, rec15.minRms, 62, false).pos, 1, 'second Re counted:');
+});
+
+test('mic: mixed low readings are not taken for a note the game is not waiting for', () => {
+  const tr = new MicTracker({ minRms: rec15.minRms });
+  tr.expect(60, true); // waiting for Do: Re2 / Sol2 / Re3 readings are not Do
+  const frames = rec15.reFirst.trim().split('\n').map(l => l.split(' '))
+    .map(p => ({ t: +p[1], rms: p[2] / 1e5, freq: p[3] / 10, clarity: p[4] / 100 }));
+  const ons = frames.flatMap(f => tr.push(f)).filter(e => e.type === 'on');
+  eq(ons.some(e => matchExpected(e.midi, 60, true) != null), false, 'no Do heard:');
 });
 
 test('mic: the common low pitch of two notes is accepted only with octaves allowed', () => {

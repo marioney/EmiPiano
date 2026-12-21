@@ -92,6 +92,18 @@ export class MicTracker {
     this.noiseCount = 0;
     this.change = { midi: null, count: 0 };
     this.slow = [];   // levels over the last releaseMs, to tell a key release from a slow fade
+    this.expected = null;
+    this.octaveOK = false;
+  }
+
+  /**
+   * The note the game is waiting for. Struck over a still-ringing note, it is often read as a
+   * different octave on every frame (Re after Sol: Re2, Sol2, Re3...), so it never looks stable;
+   * readings that matchExpected takes for this note count as this note while a strike settles.
+   */
+  expect(midi, octaveOK) {
+    this.expected = midi ?? null;
+    this.octaveOK = !!octaveOK;
   }
 
   push(f) {
@@ -117,8 +129,9 @@ export class MicTracker {
     if (this.pending) {
       const pd = this.pending;
       if (midi != null) {
-        if (midi === pd.midi) pd.count++;
-        else { pd.midi = midi; pd.count = 1; }
+        const m = this.expected != null && matchExpected(midi, this.expected, this.octaveOK) != null ? this.expected : midi;
+        if (m === pd.midi) pd.count++;
+        else { pd.midi = m; pd.count = 1; }
       }
       if (pd.count >= (pd.midi === this.active ? o.sameFrames : o.stableFrames)) {
         if (this.active != null) ev.push({ type: 'off', midi: this.active });

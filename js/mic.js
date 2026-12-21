@@ -16,6 +16,7 @@ export class Mic {
     this.onEnded = null; // called when the system closes the mic by itself
     this.sens = 'media';
     this.rec = [];     // last REC_MS of analysed frames and game events, to send for checking
+    this.expecting = null; // () => [midi, octaveOK]: the note the game waits for (see MicTracker.expect)
   }
 
   static get supported() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
@@ -69,6 +70,7 @@ export class Mic {
     const f = { t: performance.now(), rms: level, freq: pitch.freq, clarity: pitch.clarity };
     this.rec.push(`F ${Math.round(f.t)} ${Math.round(level * 1e5)} ${Math.round(f.freq * 10)} ${Math.round(f.clarity * 100)}`);
     if (this.rec.length % 500 === 0) this.trim();
+    if (this.expecting) this.tracker.expect(...this.expecting());
     for (const e of this.tracker.push(f)) this.onNote(e);
     this.onFrame?.({ ...f, midi: pitch.freq ? Math.round(freqToMidi(pitch.freq)) : null });
   }
