@@ -58,15 +58,19 @@ from the same link and open it: Android offers *Update* and keeps the stars and 
 - It asks Android for the microphone permission when the mic option is turned on.
 - The song list follows the phone's orientation and keeps the system bars (easy to leave the app); a song opens full screen in landscape. The screen stays on; the back button goes from a song to the song list.
 
-Build it (no Gradle, just the Android SDK and a JDK), then copy it to `download/` to publish:
+Build it (no Gradle), then copy it to `download/` to publish. With Docker, nothing else is needed:
+the first run builds an image with the JDK and Android SDK (`android-app/Dockerfile`):
 
 ```bash
-android-app/build.sh && cp android-app/build/TocaLaTecla.apk download/
+android-app/docker-build.sh && cp android-app/build/TocaLaTecla.apk download/
 ```
 
-The first build creates the signing key `android-app/emipiano.keystore` and its password in
-`android-app/keystore.properties`. Both stay out of git. **Back them up**: Android only installs
-an update over the old app if it is signed with the same key.
+With the Android SDK and a JDK installed locally, `android-app/build.sh` does the same without Docker.
+
+The signing key `android-app/emipiano.keystore` and its password in `android-app/keystore.properties`
+stay out of git. **Back them up**: Android only installs an update over the old app if it is signed
+with the same key, so the build stops if they are missing. `NEW_KEY=1` creates a new pair, only for
+a fresh start (installed apps then have to be uninstalled first).
 
 ## License
 

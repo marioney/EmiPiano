@@ -15,7 +15,13 @@ KS=emipiano.keystore
 PROPS=keystore.properties
 
 # Signing key: created once, kept out of git. Keep a backup: updates must be signed with the same key.
+# A new key makes an APK that cannot update the installed app, so it is only made when asked.
 if [ ! -f "$KS" ]; then
+  if [ -z "${NEW_KEY:-}" ]; then
+    echo "No signing key in android-app/ ($KS + $PROPS). Copy the backup here." >&2
+    echo "Only for a brand-new app (old installs cannot update): NEW_KEY=1 $0" >&2
+    exit 1
+  fi
   PW=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)
   keytool -genkeypair -keystore "$KS" -alias emipiano -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Toca la tecla" -storepass "$PW" -keypass "$PW" >/dev/null

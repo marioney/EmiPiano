@@ -60,8 +60,11 @@ navidad, maria, granja, estrellita, alegria, mundo, paz, pollitos.
 
 - Bump `VERSION` in `sw.js` **and** `APP_VERSION` in `js/app.js` (same value) on every deploy.
   New files the app needs go into `ASSETS` in `sw.js`.
-- APK: `android-app/build.sh && cp android-app/build/TocaLaTecla.apk download/`. The signing key
-  (`android-app/emipiano.keystore`, `keystore.properties`) is not in git and must never be lost.
+- APK: `android-app/docker-build.sh && cp android-app/build/TocaLaTecla.apk download/` (SDK and JDK
+  in a Docker image, `android-app/Dockerfile`; `android-app/build.sh` runs directly if the SDK is
+  installed). The signing key (`android-app/emipiano.keystore`, `keystore.properties`) is not in git
+  and must never be lost; the build refuses to run without it (`NEW_KEY=1` makes a new one, which
+  cannot update installed apps).
 - Don't break the APK wrapper: it relies on `window.EmiNative` and `window.__nativeMidi`.
 
 ## Not planned yet
