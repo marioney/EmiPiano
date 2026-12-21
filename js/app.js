@@ -11,7 +11,7 @@ const listenBtn = $('listenBtn'), celebrate = $('celebrate');
 const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
-const APP_VERSION = 'v14'; // keep equal to VERSION in sw.js
+const APP_VERSION = 'v15'; // keep equal to VERSION in sw.js
 const SETTINGS_REV = 2; // rev 2: microphone on and normal Escuchar speed by default
 const settings = {
   tempo: 'normal', holdLongs: true, holdMs: 1000, hintMs: 4000, touchWithMidi: false,
@@ -274,9 +274,14 @@ function restart() {
 
 // ---------------------------------------------------------------- input
 const touchVoices = new Map();
+let lastSynthKey = -1e9; // when a screen / computer key last started the synth
 function inputOn(m, src) {
   if (!player || listening || celebrating) return;
-  if (src === 'touch' || src === 'kbd') { touchVoices.get(m)?.release(); touchVoices.set(m, synth.note(m)); }
+  if (src === 'touch' || src === 'kbd') {
+    touchVoices.get(m)?.release();
+    touchVoices.set(m, synth.note(m));
+    lastSynthKey = performance.now();
+  }
   keyEls.get(m)?.classList.add('down');
   handle(player.noteOn(m, performance.now()));
 }
@@ -321,6 +326,7 @@ addEventListener('keyup', e => { const m = KEYMAP[e.code]; if (m != null) inputO
 function startListen() {
   if (listening) { stopListen(); return; }
   if (celebrating) return;
+  player.interrupt(performance.now());
   const tl = listenTimeline(song, settings.tempo === 'lento');
   const t0 = synth.now + 0.15;
   tl.clicks.forEach(c => synth.click(t0 + c.t, c.n === 1));
@@ -362,7 +368,7 @@ function stopListen() {
   touchVoices.clear();
   listenBtn.classList.remove('playing');
   listenBtn.setAttribute('aria-label', 'Escuchar la canción');
-  if (player) { player.lastProgress = performance.now(); renderWait(); }
+  if (player) { player.interrupt(performance.now()); renderWait(); }
 }
 
 $('homeBtn').addEventListener('click', goHome);
@@ -413,8 +419,10 @@ const MIDI_TEXT = {
   denied: 'Chrome no ha dado permiso MIDI. Actívalo en los ajustes del sitio (candado junto a la dirección) y pulsa «Buscar piano».',
   none: 'No hay piano conectado. Enciende el piano y conecta el cable USB (en la tablet, con adaptador OTG), o usa el micrófono (más abajo). Mientras, se toca en la pantalla.',
 };
+let micCable = false; // was the cable piano connected at the last update?
 function updateMidiUI() {
   const on = midi.status === 'connected';
+  if (on !== micCable) { micCable = on; if (settings.mic) applyMic(); } // pause / resume the mic
   $('midiStatus').textContent = on ? 'Conectado: ' + midi.names.join(', ') : MIDI_TEXT[midi.status];
   $('midiStatus').dataset.state = { connected: 'ok', init: 'wait', none: 'off' }[midi.status] || 'bad';
   updateDot();
@@ -438,6 +446,9 @@ function onMicNote(e) {
   mic.mark(`${e.type} ${e.midi} exp ${player?.current?.midi ?? '-'}`);
   if (midi.status === 'connected') return; // the cable is exact: the mic would only add echoes
   if (e.type === 'on') {
+    // A screen or computer key plays the synth, and the mic hears it: that is not the piano.
+    // (Its sound fading out would otherwise end a long note while the finger is still down.)
+    if (touchVoices.size || performance.now() - lastSynthKey < 300) return;
     const m = matchExpected(e.midi, player?.current?.midi, settings.micOctave);
     if (m == null) return; // only the note we are waiting for counts
     micMap.set(e.midi, m);
@@ -464,21 +475,23 @@ const MIC_TEXT = {
   denied: 'No hay permiso para el micrófono. Actívalo en los ajustes del sitio (candado junto a la dirección).',
   unsupported: 'Este navegador no deja usar el micrófono.',
   error: 'No se ha podido abrir el micrófono.',
+  cable: 'En pausa: el piano está conectado por cable.',
 };
 function setMicState(st) {
   micState = st;
   $('micStatus').textContent = MIC_TEXT[st];
-  $('micStatus').dataset.state = { on: 'ok', starting: 'wait', off: 'off' }[st] || 'bad';
+  $('micStatus').dataset.state = { on: 'ok', starting: 'wait', off: 'off', cable: 'off' }[st] || 'bad';
   if (st !== 'on') { $('micLevel').style.width = '0'; $('micHeard').textContent = '—'; }
   updateDot();
 }
 async function applyMic() {
   if (!settings.mic) { mic.stop(); setMicState('off'); return; }
+  if (midi.status === 'connected') { mic.stop(); setMicState('cable'); return; }
   if (mic.running) { setMicState('on'); return; }
   setMicState('starting');
   try {
     await mic.start();
-    setMicState(mic.running ? 'on' : 'off');
+    if (mic.running) setMicState('on'); // if it was stopped meanwhile, whoever stopped it set the state
   } catch (e) {
     setMicState(e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'denied'
       : e.name === 'NotSupportedError' ? 'unsupported' : 'error');
@@ -527,7 +540,10 @@ dlg.addEventListener('change', () => {
 });
 // Send the last minute of what the mic heard (for checking missed notes).
 $('micSend').addEventListener('click', async () => {
-  if (!mic.running) { alert('Enciende primero el micrófono y toca la canción.'); return; }
+  if (!mic.running) {
+    alert(midi.status === 'connected' ? 'Con el piano por cable el micrófono está en pausa.' : 'Enciende primero el micrófono y toca la canción.');
+    return;
+  }
   const text = mic.dump({ version: APP_VERSION, when: new Date().toISOString(), song: song?.id, pos: player?.pos, settings, ua: navigator.userAgent });
   const name = `microfono-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`;
   if (window.EmiNative?.share) { window.EmiNative.share(name, text); return; }

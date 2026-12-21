@@ -137,6 +137,12 @@ export class Player {
     return ev;
   }
 
+  /** Something else took over (Escuchar): forget a press still being confirmed, restart the hint wait. */
+  interrupt(t) {
+    this.cand = null;
+    this.lastProgress = t;
+  }
+
   /** 0..1 while a long note is being held, otherwise null. */
   holdProgress(t) {
     if (!this.cand || !this.cand.hold) return null;

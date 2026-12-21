@@ -4,7 +4,7 @@
 // Only the app's own files (ASSETS) go through the cache: anything else, like the APK in
 // download/, always comes from the network, or a new APK would be served as the old one.
 // Bump VERSION whenever files change so old caches are dropped.
-const VERSION = 'v14'; // keep equal to APP_VERSION in js/app.js
+const VERSION = 'v15'; // keep equal to APP_VERSION in js/app.js
 const CACHE = 'tocalatecla-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/synth.js', 'js/pitch.js', 'js/mic.js',

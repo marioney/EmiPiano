@@ -153,6 +153,18 @@ test('wrong notes do not reset the hint timer', () => {
   eq(p.hintActive(4000), true);
 });
 
+test('interrupt (Escuchar) drops a press still being confirmed', () => {
+  const p = P({ hintMs: 4000 });
+  p.noteOn(MI, 1000);
+  p.interrupt(1050);
+  eq(types(p.tick(5000)), '', 'the press before Escuchar must not count afterwards');
+  eq(p.pos, 0);
+  eq(p.hintActive(5000), false, 'hint timer restarts');
+  eq(p.hintActive(5050), true);
+  p.noteOn(MI, 6000);
+  eq(types(p.tick(6200)), 'advance', 'a new press counts');
+});
+
 test('figures: >= 1.5 beats is long', () => {
   eq(isLong(1.5), true); eq(isLong(2), true); eq(isLong(1), false); eq(isLong(0.5), false);
 });
