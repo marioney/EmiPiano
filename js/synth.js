@@ -1,6 +1,7 @@
 // Simple piano-like Web Audio synth, ported from make_video.py:
 // 8 slightly stretched harmonics, amplitude 1/h^1.25, each decaying as exp(-t*(1.1+0.55h)),
 // 6 ms attack, 0.35 s damper release.
+import { midiToFreq } from './pitch.js';
 
 export class Synth {
   constructor() {
@@ -17,8 +18,14 @@ export class Synth {
       const comp = this.ctx.createDynamicsCompressor();
       this.master.connect(comp).connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    this.wake();
     return this.ctx;
+  }
+
+  /** Resume audio if the browser paused it ('suspended' before a tap, 'interrupted' on iOS after a call). */
+  wake() {
+    const st = this.ctx?.state;
+    if (st && st !== 'running' && st !== 'closed') this.ctx.resume().catch(() => {});
   }
 
   get now() { return this.ensure().currentTime; }
@@ -27,7 +34,7 @@ export class Synth {
   note(midi, when = 0, dur = null) {
     const ctx = this.ensure();
     const t0 = Math.max(when, ctx.currentTime);
-    const f0 = 440 * 2 ** ((midi - 69) / 12);
+    const f0 = midiToFreq(midi);
     const amp = ctx.createGain();
     amp.gain.setValueAtTime(0, t0);
     amp.gain.linearRampToValueAtTime(0.3, t0 + 0.006);

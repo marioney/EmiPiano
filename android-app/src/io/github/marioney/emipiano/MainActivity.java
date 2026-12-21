@@ -58,7 +58,7 @@ public class MainActivity extends Activity {
     private boolean playMode = false; // a song is open: landscape, full screen
 
     private MidiManager midi;
-    private boolean midiCallbackOn = false;
+    private MidiManager.DeviceCallback midiCallback; // registered once the page is ready
     private final Map<Integer, MidiDevice> devices = new HashMap<>();
     private final Map<Integer, String> names = new HashMap<>();
 
@@ -111,6 +111,7 @@ public class MainActivity extends Activity {
                     } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
                     } else {
+                        if (pendingMic != null) pendingMic.deny(); // never leave a request unanswered
                         pendingMic = req;
                         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
                     }
@@ -140,12 +141,12 @@ public class MainActivity extends Activity {
     /** Called by the page (via EmiNative.midiReady) once it can receive notes. */
     private void startMidi() {
         if (midi == null) { sendState(); return; }
-        if (!midiCallbackOn) {
-            midi.registerDeviceCallback(new MidiManager.DeviceCallback() {
+        if (midiCallback == null) {
+            midiCallback = new MidiManager.DeviceCallback() {
                 @Override public void onDeviceAdded(MidiDeviceInfo info) { open(info); }
                 @Override public void onDeviceRemoved(MidiDeviceInfo info) { close(info.getId()); sendState(); }
-            }, ui);
-            midiCallbackOn = true;
+            };
+            midi.registerDeviceCallback(midiCallback, ui);
         }
         for (MidiDeviceInfo info : midi.getDevices()) open(info);
         sendState();
@@ -304,8 +305,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (midiCallback != null) midi.unregisterDeviceCallback(midiCallback);
         for (Integer id : new ArrayList<>(devices.keySet())) close(id);
-        if (web != null) web.destroy();
+        if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
     }
 }

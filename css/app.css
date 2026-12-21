@@ -128,6 +128,7 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
 .card .lvl i.on { background: var(--ivory-ink); }
 .card:active .lvl i { background: rgba(255, 255, 255, .45); }
 .card:active .lvl i.on { background: #fff; }
+.load-error { grid-column: 1 / -1; grid-row: 1 / -1; align-self: center; margin: 0; padding: 24px; text-align: center; color: var(--ivory); }
 
 /* Phone or tablet held upright: the same octave turned sideways, felt on the left. */
 @media (orientation: portrait) {
@@ -239,7 +240,7 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
   width: min(100cqw, 100cqh * var(--ratio));
   aspect-ratio: var(--ratio);
   position: relative;
-  background: #08080a;
+  background: var(--frame);
   border-radius: calc(var(--kw) * .13);
   padding: calc(var(--kw) * .325) calc(var(--kw) * .175) calc(var(--kw) * .175);
 }
@@ -247,7 +248,7 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
   content: ""; position: absolute;
   left: calc(var(--kw) * .175); right: calc(var(--kw) * .175);
   top: calc(var(--kw) * .175); height: calc(var(--kw) * .1);
-  background: #c81e28;
+  background: var(--felt);
 }
 .keys { position: relative; height: 100%; display: flex; touch-action: none; }
 .w, .b { position: relative; overflow: hidden; }
@@ -255,12 +256,12 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
   flex: 1;
   margin: 0 calc(var(--kw) * .025);
   border-radius: 0 0 calc(var(--kw) * .09) calc(var(--kw) * .09);
-  background: #FAF8F2;
+  background: var(--ivory);
 }
 .b {
   position: absolute; top: 0; z-index: 2;
   width: calc(var(--kw) * .575); height: 62.5%;
-  background: #101012;
+  background: var(--ebony);
   border-radius: 0 0 calc(var(--kw) * .06) calc(var(--kw) * .06);
 }
 .b::after {
@@ -276,7 +277,7 @@ h1, h2, h3 { margin: 0; line-height: 1.1; }
 .lbl {
   position: absolute; left: 0; right: 0; bottom: 8.3%;
   transform: translateY(50%);
-  text-align: center; font-size: calc(var(--kw) * .3); font-weight: 900; color: #3c3a42;
+  text-align: center; font-size: calc(var(--kw) * .3); font-weight: 900; color: var(--ivory-ink);
 }
 .cnt {
   position: absolute; left: 0; right: 0; bottom: 47%;

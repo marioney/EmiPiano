@@ -11,7 +11,7 @@ const listenBtn = $('listenBtn'), celebrate = $('celebrate');
 const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
-const APP_VERSION = 'v13'; // keep equal to VERSION in sw.js
+const APP_VERSION = 'v14'; // keep equal to VERSION in sw.js
 const SETTINGS_REV = 2; // rev 2: microphone on and normal Escuchar speed by default
 const settings = {
   tempo: 'normal', holdLongs: true, holdMs: 1000, hintMs: 4000, touchWithMidi: false,
@@ -32,7 +32,7 @@ let listening = null;
 let celebrating = false;
 let raf = 0;
 
-const STAR = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4l13.5 29.5 32 3.5-24 21.8 6.8 31.6L50 74.3 21.7 90.4l6.8-31.6-24-21.8 32-3.5z"/></svg>';
+const star = (cls = '') => `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 4l13.5 29.5 32 3.5-24 21.8 6.8 31.6L50 74.3 21.7 90.4l6.8-31.6-24-21.8 32-3.5z"/></svg>`;
 // Short note = filled circle (tap). Long note = empty ring, which fills up while the key is held.
 const figure = long => `<span class="fig ${long ? 'long' : 'short'}" aria-hidden="true"></span>`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -46,9 +46,13 @@ const PICS = {
 };
 const BLACK_AFTER = new Set([0, 1, 3, 4, 5]); // Do# Re# · Fa# Sol# La#
 function renderHome() {
+  if (!songs.length) { // data/songs.json could not be loaded
+    grid.innerHTML = '<p class="load-error">No se han podido cargar las canciones.</p>';
+    return;
+  }
   grid.innerHTML = songs.map((s, i) => {
     const n = stars[s.id] || 0;
-    const st = STAR.repeat(Math.min(n, 5)) + (n > 5 ? `<span>×${n}</span>` : '');
+    const st = star().repeat(Math.min(n, 5)) + (n > 5 ? `<span>×${n}</span>` : '');
     return `<button class="card${BLACK_AFTER.has(i) ? ' bk' : ''}" data-id="${s.id}" aria-label="${i + 1}. ${esc(s.title)}${n ? `, ${n} estrellas` : ''}">
       <span class="stars">${st}</span>
       <span class="pic" aria-hidden="true">${PICS[s.id] || '🎵'}</span>
@@ -67,6 +71,7 @@ grid.addEventListener('click', e => {
   if (!b) return;
   synth.ensure(); // unlock audio on a user gesture
   if (settings.mic && !mic.running) applyMic();
+  openedFromHome = true;
   location.hash = '#/' + b.dataset.id;
 });
 
@@ -79,9 +84,19 @@ function route() {
 }
 addEventListener('hashchange', route);
 
+// The song was opened from the list: going back to it is a step back in history. Otherwise
+// (a link straight to a song, or a reload) the song's entry is replaced by the list.
+let openedFromHome = false;
+function goHome() {
+  if (openedFromHome) { history.back(); return; }
+  history.replaceState(null, '', location.pathname + location.search);
+  route();
+}
+
 let updateReady = false;
 function showHome() {
   if (updateReady) { location.reload(); return; }
+  openedFromHome = false;
   stopListen();
   cancelAnimationFrame(raf);
   song = player = null;
@@ -182,7 +197,7 @@ let curFig = null;
 function renderPath(line) {
   const p = $('path');
   const html = song.lines.map((_, i) => `<i class="${i < line ? 'done' : i === line ? 'cur' : ''}"></i>`).join('')
-    + `<svg class="goal${line >= song.lines.length ? ' won' : ''}" viewBox="0 0 100 100"><path d="M50 4l13.5 29.5 32 3.5-24 21.8 6.8 31.6L50 74.3 21.7 90.4l6.8-31.6-24-21.8 32-3.5z"/></svg>`;
+    + star(`goal${line >= song.lines.length ? ' won' : ''}`);
   if (p.innerHTML !== html) p.innerHTML = html;
 }
 
@@ -253,9 +268,6 @@ function restart() {
   stopListen();
   celebrating = false;
   celebrate.hidden = true;
-  player.opts.holdLongs = settings.holdLongs;
-  player.opts.holdMs = settings.holdMs;
-  player.opts.hintMs = settings.hintMs;
   player.reset(performance.now());
   renderWait();
 }
@@ -353,8 +365,8 @@ function stopListen() {
   if (player) { player.lastProgress = performance.now(); renderWait(); }
 }
 
-$('homeBtn').addEventListener('click', () => { location.hash = ''; });
-$('celHomeBtn').addEventListener('click', () => { location.hash = ''; });
+$('homeBtn').addEventListener('click', goHome);
+$('celHomeBtn').addEventListener('click', goHome);
 $('restartBtn').addEventListener('click', restart);
 $('againBtn').addEventListener('click', restart);
 listenBtn.addEventListener('click', () => { synth.ensure(); startListen(); });
@@ -420,6 +432,7 @@ $('midiRetry').addEventListener('click', initMidi);
 const micMap = new Map(); // heard note -> note given to the player (octave tolerance)
 const mic = new Mic(() => synth.ensure(), onMicNote, onMicFrame);
 mic.setSensitivity(settings.micSens);
+mic.onEnded = () => setMicState('error');
 let micState = 'off';
 function onMicNote(e) {
   mic.mark(`${e.type} ${e.midi} exp ${player?.current?.midi ?? '-'}`);
@@ -465,7 +478,7 @@ async function applyMic() {
   setMicState('starting');
   try {
     await mic.start();
-    setMicState('on');
+    setMicState(mic.running ? 'on' : 'off');
   } catch (e) {
     setMicState(e.name === 'NotAllowedError' || e.name === 'SecurityError' ? 'denied'
       : e.name === 'NotSupportedError' ? 'unsupported' : 'error');
@@ -499,7 +512,7 @@ function openAdult() {
   dlg.showModal();
 }
 dlg.addEventListener('change', () => {
-  settings.tempo = dlg.querySelector('input[name=tempo]:checked')?.value || 'lento';
+  settings.tempo = dlg.querySelector('input[name=tempo]:checked')?.value || 'normal';
   settings.holdLongs = $('optHold').checked;
   settings.holdMs = +$('optHoldMs').value;
   settings.hintMs = +$('optHint').value;
@@ -534,29 +547,47 @@ $('resetStars').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- screen stays on while playing
-let wake = null;
+let wake = null, wantAwake = false, asking = false;
 async function keepAwake(on) {
+  wantAwake = on;
   try {
-    if (on && !wake && 'wakeLock' in navigator && document.visibilityState === 'visible') {
-      wake = await navigator.wakeLock.request('screen');
-      wake.addEventListener('release', () => { wake = null; });
+    if (on && !wake && !asking && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      asking = true;
+      const lock = await navigator.wakeLock.request('screen').finally(() => { asking = false; });
+      if (!wantAwake) { lock.release(); return; } // the song was closed while asking
+      wake = lock;
+      wake.addEventListener('release', () => { if (wake === lock) wake = null; });
     } else if (!on && wake) {
-      await wake.release();
+      const lock = wake;
       wake = null;
+      await lock.release();
     }
   } catch (e) { /* not available */ }
 }
+// In the background: stop Escuchar and close the mic (nobody is playing, and a hidden app should not
+// listen). Back in front: open it again (no new prompt once allowed) and keep the screen on.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') { if (!playView.hidden) keepAwake(true); }
-  else stopListen();
+  if (document.visibilityState === 'visible') {
+    synth.wake();
+    if (settings.mic) applyMic();
+    if (!playView.hidden) keepAwake(true);
+  } else {
+    stopListen();
+    if (mic.running) { mic.stop(); setMicState('off'); }
+  }
 });
 
 // ---------------------------------------------------------------- boot
-songs = orderSongs(await (await fetch('data/songs.json')).json());
+try {
+  const res = await fetch('data/songs.json');
+  if (res.ok) songs = orderSongs(await res.json());
+} catch (e) { /* offline before the first visit was cached: renderHome says so */ }
 route();
 initMidi();
 if (settings.mic) applyMic();
-addEventListener('pointerdown', () => { if (synth.ctx?.state === 'suspended') synth.ctx.resume(); });
+// Browsers start audio paused until a tap or key press.
+addEventListener('pointerdown', () => synth.wake());
+addEventListener('keydown', () => synth.wake());
 if ('serviceWorker' in navigator && !window.EmiNative && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
   // When a new version has been installed, reload once so it shows straight away
   // (on the song list; never in the middle of a song).

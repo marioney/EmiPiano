@@ -12,21 +12,37 @@ export class Mic {
     this.onNote = onNote;
     this.onFrame = onFrame;
     this.running = false;
+    this.wanted = false; // false while stopped, or once stop() is called during the permission prompt
+    this.onEnded = null; // called when the system closes the mic by itself
     this.sens = 'media';
     this.rec = [];     // last REC_MS of analysed frames and game events, to send for checking
   }
 
   static get supported() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
 
-  async start() {
-    if (this.running) return;
+  /**
+   * Opens the mic. Safe to call again while the permission prompt is still open (it waits for the
+   * same request), and stop() during the prompt wins: the mic is closed again as soon as it opens.
+   */
+  start() {
+    this.wanted = true;
+    if (this.running) return Promise.resolve();
+    this.opening ??= this.open().finally(() => { this.opening = null; });
+    return this.opening;
+  }
+
+  async open() {
     if (!Mic.supported) throw Object.assign(new Error('unsupported'), { name: 'NotSupportedError' });
     // Raw sound: phone "voice" processing (echo cancel, noise suppression, auto gain) ruins music.
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
+    if (!this.wanted) { stream.getTracks().forEach(t => t.stop()); return; }
+    this.stream = stream;
+    // The system can take the mic away (another app, permission revoked): stop and tell the app.
+    stream.getAudioTracks()[0]?.addEventListener('ended', () => { this.stop(); this.onEnded?.(); });
     const ctx = this.getCtx();
-    this.src = ctx.createMediaStreamSource(this.stream);
+    this.src = ctx.createMediaStreamSource(stream);
     this.an = ctx.createAnalyser();
     this.an.fftSize = 2048;
     this.src.connect(this.an); // not connected to the speakers
@@ -76,6 +92,7 @@ export class Mic {
   }
 
   stop() {
+    this.wanted = false;
     if (!this.running) return;
     clearInterval(this.timer);
     if (this.tracker?.active != null) this.onNote({ type: 'off', midi: this.tracker.active });
