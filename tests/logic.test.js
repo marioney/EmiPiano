@@ -5,6 +5,7 @@ import * as recLa from './fixtures/mic-estrellita-la.js';
 import * as recMi from './fixtures/mic-mi-held.js';
 import * as rec10 from './fixtures/mic-v10.js';
 import * as rec15 from './fixtures/mic-v15-re.js';
+import * as rec16 from './fixtures/mic-v16-holds.js';
 
 export const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -438,6 +439,47 @@ test('mic: mixed low readings are not taken for a note the game is not waiting f
     .map(p => ({ t: +p[1], rms: p[2] / 1e5, freq: p[3] / 10, clarity: p[4] / 100 }));
   const ons = frames.flatMap(f => tr.push(f)).filter(e => e.type === 'on');
   eq(ons.some(e => matchExpected(e.midi, 60, true) != null), false, 'no Do heard:');
+});
+
+// Replays recorded frames through tracker + player for a song given as one line of [midi, beats];
+// returns the player and the tracker's events as 'on64@t' strings.
+function replaySong(text, minRms, line) {
+  const frames = text.trim().split('\n').map(l => l.split(' '))
+    .map(p => ({ t: +p[1], rms: p[2] / 1e5, freq: p[3] / 10, clarity: p[4] / 100 }));
+  const p = new Player({ id: 'r', bpm: 60, split: 40, lines: [line] });
+  const tr = new MicTracker({ minRms });
+  const events = [];
+  p.reset(0);
+  for (const f of frames) {
+    tr.expect(p.current?.midi, true);
+    for (const e of tr.push(f)) {
+      events.push(`${e.type}${e.midi}@${f.t}`);
+      const m = matchExpected(e.midi, p.current?.midi, true);
+      if (m == null) continue;
+      if (e.type === 'on') p.noteOn(m, f.t); else p.noteOff(m, f.t);
+    }
+    p.tick(f.t);
+  }
+  return { p, events };
+}
+
+test('mic, real recordings: long notes that fade fast and swell back are held to the end (v16)', () => {
+  eq(replaySong(rec16.faHeld, rec16.minRms, [[77, 1.5], [74, 0.5]]).p.pos, 1, 'Fa5 (Noche de paz):');
+  eq(replaySong(rec16.reHeld, rec16.minRms, [[62, 2], [60, 1]]).p.pos, 1, 'Re4 (Alegría):');
+  eq(replaySong(rec16.reSwell, rec16.minRms, [[62, 2], [60, 1]]).p.pos, 1, 'Re4 whose swell looks like a strike:');
+  eq(replaySong(rec16.doLow, rec16.minRms, [[60, 2], [62, 1]]).p.pos, 1, 'Do4 read as a low Mi3:');
+});
+
+test('mic, real recording: a held note that swells back still ends when the key is let go', () => {
+  const { p, events } = replaySong(rec16.faRelease, rec16.minRms, [[77, 1.5], [74, 0.5]]);
+  eq(p.pos, 1, 'held long enough:');
+  const offs = events.filter(e => e.startsWith('off77')).map(e => +e.split('@')[1]);
+  eq(offs.length, 1, events.join());
+  eq(offs[0] > 838150 && offs[0] < 838700, true, 'ends after the release: ' + events.join());
+});
+
+test('mic, real recording: the swell of a note is not a second strike of it (Mi Mi)', () => {
+  eq(replaySong(rec16.miSwell, rec16.minRms, [[64, 1], [64, 1], [62, 1]]).p.pos, 1, 'only the first Mi:');
 });
 
 test('mic: the common low pitch of two notes is accepted only with octaves allowed', () => {

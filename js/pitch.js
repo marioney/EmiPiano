@@ -62,6 +62,8 @@ export function detectPitch(buf, sr, minF = 70, maxF = 1200) {
 export const MIC_DEFAULTS = {
   minRms: 0.008,    // ignore anything quieter (sensitivity)
   onsetRatio: 1.5,  // energy must jump this much over ~60 ms to count as a new key strike
+  onsetJump: 1.5,   // ...and, while a note sounds, jump this much from one frame to the next: its own
+                    //   swell can grow 2x but only ~1.3x per frame; a key strike is that steep
   onClarity: 0.8,   // how clean the pitch must be to start a note
   holdClarity: 0.5, // a held note keeps "sounding" while clarity stays above this
   stableFrames: 2,  // same pitch on this many frames after the strike
@@ -71,6 +73,8 @@ export const MIC_DEFAULTS = {
   releaseRatio: 3,  // key let go = level falls to a third within releaseMs (the damper is fast;
   releaseMs: 150,   //   a held piano note fades much slower than that)
   noiseFrames: 12,  // frames without any clear pitch before a held note counts as gone
+  fadeMs: 450,      // a sharp drop ends the note only if the sound does not come back within this
+  recoverRatio: 1.2, // "comes back": the same pitch, this much louder than the lowest point
   pendingMs: 300,   // give up on a strike with no clear pitch after this
 };
 
@@ -94,6 +98,9 @@ export class MicTracker {
     this.slow = [];   // levels over the last releaseMs, to tell a key release from a slow fade
     this.expected = null;
     this.octaveOK = false;
+    this.fading = null; // {t, min, up, dark}: a sharp drop that may be a key release, or may come back
+    this.prevRms = 1;
+    this.jumpT = -1e9;  // last frame whose level jumped by onsetJump over the frame before
   }
 
   /**
@@ -121,7 +128,10 @@ export class MicTracker {
     const ref = this.hist[0].rms;
     const midi = f.freq > 0 && f.clarity >= o.onClarity ? Math.round(freqToMidi(f.freq)) : null;
 
-    if (f.rms > thr && f.rms > ref * o.onsetRatio && f.t - this.lastOnset > 90) {
+    if (f.rms > this.prevRms * o.onsetJump) this.jumpT = f.t;
+    this.prevRms = f.rms;
+    const steep = this.active == null || f.t - this.jumpT < 40;
+    if (steep && f.rms > thr && f.rms > ref * o.onsetRatio && f.t - this.lastOnset > 90) {
       this.lastOnset = f.t;
       this.pending = { t: f.t, midi: null, count: 0 };
     }
@@ -140,6 +150,7 @@ export class MicTracker {
         this.pending = null;
         this.offCount = 0;
         this.noiseCount = 0;
+        this.fading = null;
         this.change = { midi: null, count: 0 };
       } else if (f.t - pd.t > o.pendingMs) {
         this.pending = null;
@@ -153,11 +164,30 @@ export class MicTracker {
     // "Gone" is measured against the room's own noise, not the sensitivity: a softly played note
     // fades below that within half a second while it is still clearly heard (real recording).
     const silent = f.rms < Math.max(this.floor * 3, 0.0002);
+    // A sharp drop is not always a release. Some notes (Fa5, Re4 on the PX-770) fall to a twentieth
+    // within half a second while the key is still down, then swell back, most likely two strings
+    // beating. So after a drop wait for the sound to come back at the same pitch (the key is still
+    // down); the note ends only if it does not within fadeMs.
+    if (this.fading) {
+      const fd = this.fading;
+      const same = midi != null && (midi - this.active) % 12 === 0;
+      if (same && f.rms > fd.min * o.recoverRatio && f.rms > this.floor * 2) {
+        if (++fd.up >= 2) { this.fading = null; this.offCount = this.noiseCount = 0; }
+        return ev;
+      }
+      fd.up = 0;
+      fd.min = Math.min(fd.min, f.rms);
+      fd.dark = f.clarity < o.holdClarity ? fd.dark + 1 : 0; // the pitch is gone: no need to wait
+      return f.t - fd.t > o.fadeMs || fd.dark >= o.offFrames + 1 ? this.end(ev) : ev;
+    }
     // (Not in the first 300 ms after a strike: the attack itself can die down quickly, mainly on
     // soft strikes, before the note settles into its slow fade. Seen on the real piano.)
     const dropped = f.t - this.lastOnset > 300 && f.rms * o.releaseRatio < this.slow[0].rms;
     if (silent || dropped) {
-      if (++this.offCount >= o.offFrames) return this.end(ev);
+      if (++this.offCount >= o.offFrames) {
+        if (f.clarity < o.holdClarity) return this.end(ev); // no pitch left: gone
+        this.fading = { t: f.t, min: f.rms, up: 0, dark: 0 };
+      }
       return ev;
     }
     this.offCount = 0;
@@ -169,8 +199,12 @@ export class MicTracker {
     this.noiseCount = 0;
     // Legato: a new pitch for a while. Octaves and fifths are ignored: on a fading note the
     // detector can slip to a harmonic (2x = octave, 3x = octave + fifth).
+    // Not away from the note the game is waiting for (a long note being held): there the detector
+    // also reads 1/5 or 1/7 of the pitch (Do4 as Sol#2) or a flat 1/3, and a real new key would
+    // come with a strike anyway.
+    const held = this.expected != null && matchExpected(this.active, this.expected, this.octaveOK) != null;
     const iv = midi == null ? 0 : ((midi - this.active) % 12 + 12) % 12;
-    if (midi != null && iv !== 0 && iv !== 7 && iv !== 5) {
+    if (!held && midi != null && iv !== 0 && iv !== 7 && iv !== 5) {
       if (midi === this.change.midi) this.change.count++;
       else this.change = { midi, count: 1 };
       // Two overlapping neighbours can briefly read as the half-step between them: be slower there.
@@ -189,6 +223,7 @@ export class MicTracker {
   end(ev) {
     ev.push({ type: 'off', midi: this.active });
     this.active = null;
+    this.fading = null;
     this.offCount = this.noiseCount = 0;
     return ev;
   }

@@ -11,7 +11,7 @@ const listenBtn = $('listenBtn'), celebrate = $('celebrate');
 const LS_SET = 'tocalatecla.settings', LS_STARS = 'tocalatecla.stars';
 const load = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
-const APP_VERSION = 'v16'; // keep equal to VERSION in sw.js
+const APP_VERSION = 'v17'; // keep equal to VERSION in sw.js
 const SETTINGS_REV = 2; // rev 2: microphone on and normal Escuchar speed by default
 const settings = {
   tempo: 'normal', holdLongs: true, holdMs: 1000, hintMs: 4000, touchWithMidi: false,
